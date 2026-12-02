@@ -97,10 +97,11 @@ jobs:
           build_target darwin arm64 ""
           build_target windows amd64 ".exe"
 
-          # Also export standalone config templates and one-click installer to release assets
+          # Also export standalone config templates and one-click installers to release assets
           cp configs/default.example.yaml dist/default.yaml
           cp configs/ansible.example.yaml dist/ansible.yaml
           cp scripts/install.sh dist/install.sh
+          cp scripts/install.ps1 dist/install.ps1
 
           # Generate SHA256 checksums
           (cd dist && sha256sum * > checksums.txt)

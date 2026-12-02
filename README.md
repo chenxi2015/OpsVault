@@ -73,7 +73,25 @@ curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsva
 - **Linux (root)** 默认安装至 `/data/opsvault`（二进制位于 `/data/opsvault/bin/opsvault`，配置文件位于 `/data/opsvault/configs/default.yaml`，并自动软链至 `/usr/local/bin/opsvault`）。
 - **macOS / 普通用户** 默认安装至 `~/.opsvault`（配置文件位于 `~/.opsvault/configs/default.yaml`）。
 
-### 2. 在线版本检测与一键自升级 (`opsvault upgrade`)
+### 2. 一键脚本安装 (Windows PowerShell `irm`)
+
+Windows 10/11 可直接在 PowerShell 中通过 `irm` 一键安装，脚本会自动下载 `windows/amd64` 版本、校验 SHA256、写入用户级 `PATH` 环境变量，并自动初始化默认 YAML 配置文件（默认安装至 `%USERPROFILE%\.opsvault`）：
+
+```powershell
+# 标准一键安装（自动获取最新 Release 版本）
+irm https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+
+# 国内网络镜像加速一键安装（推荐国内使用）
+irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+
+# 指定版本或自定义安装目录
+$env:OPSVAULT_VERSION="v0.1.0"; $env:OPSVAULT_INSTALL_DIR="D:\opsvault"; irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+```
+
+> [!NOTE]
+> Windows 本地支持 CLI/TUI、配置管理及配合 **Docker Desktop** 使用 Docker 类中间件；`nginx`、`k8s` 等依赖 Linux 原生环境的命令仅适用于 Linux 服务器，多机 `ansible` 建议在 WSL2 下使用。
+
+### 3. 在线版本检测与一键自升级 (`opsvault upgrade`)
 
 已安装 `opsvault` 的机器无需重新运行脚本，可直接通过内置自更新命令完成升级或版本回滚：
 
