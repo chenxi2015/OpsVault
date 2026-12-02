@@ -17,3 +17,4 @@ configs/*.pem
 .gocache
 tmp/
 .history/
+openspec/
