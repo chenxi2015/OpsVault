@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -92,6 +93,16 @@ func GetDefaultWriteConfigPath() string {
 // UpdateYAMLValue updates a specific key's value under a specific service section in a YAML file,
 // preserving the original layout, key order, and comments.
 func UpdateYAMLValue(filePath, service, key, newValue string) error {
+	return updateYAMLField(filePath, service, key, `"`+newValue+`"`)
+}
+
+// UpdateYAMLBool updates a boolean value under a top-level service key in a YAML file
+// without wrapping it in quotes, preserving comments and formatting.
+func UpdateYAMLBool(filePath, service, key string, value bool) error {
+	return updateYAMLField(filePath, service, key, strconv.FormatBool(value))
+}
+
+func updateYAMLField(filePath, service, key, formattedValue string) error {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return err
@@ -126,7 +137,7 @@ func UpdateYAMLValue(filePath, service, key, newValue string) error {
 		if inServiceBlock && keyRegex.MatchString(line) {
 			matches := keyRegex.FindStringSubmatch(line)
 			if len(matches) >= 3 {
-				line = matches[1] + `"` + newValue + `"` + matches[2]
+				line = matches[1] + formattedValue + matches[2]
 			}
 			// Only update the first occurrence under the service
 			inServiceBlock = false

@@ -53,6 +53,14 @@ func (d *MilvusDriver) SetAuthEnabled(enabled bool) {
 
 // Install runs the installer for Milvus container
 func (d *MilvusDriver) Install() error {
+	if d.Config.GetBool("milvus.auth_enabled") != d.authEnabled {
+		d.Config.Set("milvus.auth_enabled", d.authEnabled)
+		cfgPath := d.Config.ConfigFileUsed()
+		if cfgPath == "" {
+			cfgPath = fileutil.GetDefaultWriteConfigPath()
+		}
+		_ = fileutil.UpdateYAMLBool(cfgPath, "milvus", "auth_enabled", d.authEnabled)
+	}
 	return d.installWithSpec(d.containerSpec)
 }
 
