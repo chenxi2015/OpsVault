@@ -1,14 +1,18 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"OpsVault/internal/driver"
+	"OpsVault/internal/driver/ansible"
 	"OpsVault/internal/system"
 	"OpsVault/pkg/fileutil"
 
@@ -102,13 +106,21 @@ type RootModel struct {
 	taskSpinner spinner.Model
 	taskRunning bool
 
-	dashboard   DashboardModel
-	nginx       NginxModel
-	docker      DockerModel
-	doctor      DoctorModel
-	configPanel ConfigModel
-	drawer      DrawerModel
-	modal       ModalModel
+	dashboard    DashboardModel
+	nginx        NginxModel
+	docker       DockerModel
+	doctor       DoctorModel
+	configPanel  ConfigModel
+	ansiblePanel AnsibleModel
+	ansibleDraft *ansibleHostDraft
+	drawer       DrawerModel
+	modal        ModalModel
+}
+
+type ansibleHostDraft struct {
+	groupIdx int
+	hostIdx  int // -1 for insert, >= 0 for edit
+	host     ansible.HostConfig
 }
 
 // NewRootModel constructs the root TUI model with default adaptive theme and sub-models.
@@ -125,7 +137,7 @@ func NewRootModel(provider ...StatusProvider) RootModel {
 	sp.Style = lipgloss.NewStyle().Foreground(theme.Primary)
 
 	m := RootModel{
-		tabs:        []string{"Dashboard", "Nginx", "Docker", "Doctor", "Config"},
+		tabs:        []string{"Dashboard", "Nginx", "Docker", "Doctor", "Config", "Ansible"},
 		width:       100,
 		height:      32,
 		focus:       focusSidebar,
@@ -164,6 +176,7 @@ func NewRootModel(provider ...StatusProvider) RootModel {
 
 	m.dashboard = NewDashboardModel(theme, m.registry)
 	m.configPanel = NewConfigModel(theme, m.config)
+	m.ansiblePanel = NewAnsibleModel(theme, m.config)
 	m.recalcLayout()
 	m.syncSubModels()
 	return m
@@ -211,6 +224,8 @@ func (m *RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					spinCmd := m.startTaskDrawer(drawerTasks, "Executing dangerous action...")
 					return m, tea.Batch(res.ConfirmCmd, spinCmd)
 				}
+			case modalActionCancelled:
+				m.ansibleDraft = nil
 			}
 			return m, cmd
 		}
@@ -360,8 +375,10 @@ func (m *RootModel) View() string {
 		body = m.docker.View()
 	case 3:
 		body = m.doctor.View()
-	default:
+	case 4:
 		body = m.configPanel.View()
+	default:
+		body = m.ansiblePanel.View()
 	}
 
 	sections := []string{
@@ -413,6 +430,7 @@ func (m *RootModel) recalcLayout() {
 	m.docker.SetSize(w, bodyH)
 	m.doctor.SetSize(w, bodyH)
 	m.configPanel.SetSize(w, bodyH)
+	m.ansiblePanel.SetSize(w, bodyH)
 	m.modal.SetSize(w, h)
 	m.help.Width = w
 }
@@ -431,6 +449,8 @@ func (m *RootModel) syncSubModels() {
 	m.configPanel.SetConfig(m.config)
 	m.selectedConfigCategory = m.configPanel.SelectedCategory()
 	m.selectedConfigItem = m.configPanel.SelectedItem()
+
+	m.ansiblePanel.SetFocus(m.focus)
 
 	m.drawer.SetFocused(m.focus == focusDrawer)
 }
@@ -512,6 +532,8 @@ func (m *RootModel) resetSubNavigation() {
 	m.configPanel.SetSelectedCategory(0)
 	m.selectedConfigCategory = 0
 	m.selectedConfigItem = 0
+	m.ansiblePanel.SetSelectedSidebar(0)
+	m.ansibleDraft = nil
 	m.modal.Close()
 }
 
@@ -528,6 +550,10 @@ func (m *RootModel) handleInputSubmit() (tea.Model, tea.Cmd) {
 		}
 		m.syncSubModels()
 		return m, nil
+	}
+
+	if strings.HasPrefix(state, "ansible_") {
+		return m.handleAnsibleInputSubmit(state, val)
 	}
 
 	switch state {
@@ -594,6 +620,9 @@ func (m *RootModel) handleShortcuts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.active == 4 {
 		return m.handleConfigShortcuts(msg)
+	}
+	if m.active == 5 {
+		return m.handleAnsibleShortcuts(msg)
 	}
 
 	var selectedSvc ServiceRef
@@ -912,5 +941,245 @@ func (m *RootModel) moveSelection(dir int) {
 		m.configPanel.MoveSelection(dir)
 		m.selectedConfigCategory = m.configPanel.SelectedCategory()
 		m.selectedConfigItem = m.configPanel.SelectedItem()
+	case 5:
+		m.ansiblePanel.MoveSelection(dir)
+	}
+}
+
+func (m *RootModel) handleAnsibleShortcuts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, m.keys.Enter):
+		if m.focus == focusSidebar {
+			m.focus = focusDetail
+			m.ansiblePanel.SetSelectedDetail(0)
+			m.syncSubModels()
+			return m, nil
+		}
+		if m.focus == focusDetail {
+			if m.ansiblePanel.IsGlobalSelected() {
+				if k, cur, ok := m.ansiblePanel.SelectedGlobalKey(); ok {
+					cmd := m.modal.OpenInput("ansible_global|"+k, fmt.Sprintf("Enter new value for ansible.%s:", k), cur, k)
+					return m, cmd
+				}
+				return m, nil
+			}
+			if host, hostIdx, ok := m.ansiblePanel.SelectedHost(); ok {
+				_, grpIdx, _ := m.ansiblePanel.SelectedGroup()
+				m.ansibleDraft = &ansibleHostDraft{
+					groupIdx: grpIdx,
+					hostIdx:  hostIdx,
+					host:     *host,
+				}
+				cmd := m.modal.OpenInput("ansible_host_ip", "Host IP Address:", host.IP, "192.168.1.10")
+				return m, cmd
+			}
+		}
+
+	case key.Matches(msg, m.keys.Add):
+		if m.focus == focusSidebar {
+			cmd := m.modal.OpenInput("ansible_group_add", "Enter New Host Group Name:", "", "db_servers")
+			return m, cmd
+		}
+		if m.focus == focusDetail {
+			if _, grpIdx, ok := m.ansiblePanel.SelectedGroup(); ok {
+				m.ansibleDraft = &ansibleHostDraft{
+					groupIdx: grpIdx,
+					hostIdx:  -1,
+					host:     ansible.HostConfig{Port: 22, User: "root"},
+				}
+				cmd := m.modal.OpenInput("ansible_host_ip", "New Host IP Address:", "", "192.168.1.10")
+				return m, cmd
+			}
+		}
+
+	case key.Matches(msg, m.keys.Uninstall):
+		if m.focus == focusSidebar {
+			if grp, _, ok := m.ansiblePanel.SelectedGroup(); ok {
+				name := grp.Name
+				m.modal.OpenConfirm(
+					fmt.Sprintf("Delete Ansible group %q and its %d host(s)?", name, len(grp.Hosts)),
+					func() tea.Cmd {
+						m.ansiblePanel.DeleteSelectedGroup()
+						return func() tea.Msg {
+							return taskFinishedMsg{
+								ServiceName: "ansible",
+								ActionName:  "delete-group",
+								Output:      fmt.Sprintf("Deleted group %q (press [s] to save ansible.yaml).", name),
+							}
+						}
+					},
+				)
+				return m, nil
+			}
+		}
+		if m.focus == focusDetail {
+			if host, _, ok := m.ansiblePanel.SelectedHost(); ok {
+				ip := host.IP
+				m.modal.OpenConfirm(
+					fmt.Sprintf("Delete remote host %s?", ip),
+					func() tea.Cmd {
+						m.ansiblePanel.DeleteSelectedHost()
+						return func() tea.Msg {
+							return taskFinishedMsg{
+								ServiceName: "ansible",
+								ActionName:  "delete-host",
+								Output:      fmt.Sprintf("Deleted host %s (press [s] to save ansible.yaml).", ip),
+							}
+						}
+					},
+				)
+				return m, nil
+			}
+		}
+
+	case key.Matches(msg, m.keys.Start):
+		target := m.ansiblePanel.ConfigPath()
+		spinCmd := m.startTaskDrawer(drawerTasks, fmt.Sprintf("Saving Ansible config to %s...", target))
+		saveCmd := func() tea.Msg {
+			err := m.ansiblePanel.Save()
+			output := fmt.Sprintf("Ansible configuration saved to %s.", target)
+			if err != nil {
+				output = fmt.Sprintf("Error saving Ansible configuration: %v", err)
+			}
+			return taskFinishedMsg{
+				ServiceName: "ansible",
+				ActionName:  "save",
+				Output:      output,
+				Err:         err,
+			}
+		}
+		return m, tea.Batch(saveCmd, spinCmd)
+
+	case msg.String() == "p":
+		grp, _, ok := m.ansiblePanel.SelectedGroup()
+		if !ok {
+			m.drawerMode = drawerTasks
+			m.drawer.SetMode(drawerTasks)
+			m.drawer.SetContent("Select a host group in the sidebar first to run ping.")
+			m.recalcLayout()
+			m.syncSubModels()
+			return m, nil
+		}
+		spinCmd := m.startTaskDrawer(drawerTasks, fmt.Sprintf("Pinging Ansible group %q...", grp.Name))
+		return m, tea.Batch(m.runAnsiblePingCmd(grp.Name), spinCmd)
+	}
+	return m, nil
+}
+
+func (m *RootModel) handleAnsibleInputSubmit(state, val string) (tea.Model, tea.Cmd) {
+	if strings.HasPrefix(state, "ansible_global|") {
+		field := strings.TrimPrefix(state, "ansible_global|")
+		m.ansiblePanel.SetGlobalField(field, val)
+		return m, nil
+	}
+
+	if state == "ansible_group_add" {
+		if m.ansiblePanel.AddGroup(val) {
+			m.focus = focusDetail
+			m.syncSubModels()
+		}
+		return m, nil
+	}
+
+	if m.ansibleDraft == nil {
+		return m, nil
+	}
+
+	switch state {
+	case "ansible_host_ip":
+		ip := strings.TrimSpace(val)
+		if ip == "" {
+			m.ansibleDraft = nil
+			return m, nil
+		}
+		m.ansibleDraft.host.IP = ip
+		portStr := "22"
+		if m.ansibleDraft.host.Port > 0 {
+			portStr = strconv.Itoa(m.ansibleDraft.host.Port)
+		}
+		cmd := m.modal.OpenInput("ansible_host_port", "SSH Port:", portStr, "22")
+		return m, cmd
+
+	case "ansible_host_port":
+		m.ansibleDraft.host.Port = parseHostPort(val, 22)
+		user := m.ansibleDraft.host.User
+		if user == "" {
+			user = "root"
+		}
+		cmd := m.modal.OpenInput("ansible_host_user", "SSH User:", user, "root")
+		return m, cmd
+
+	case "ansible_host_user":
+		u := strings.TrimSpace(val)
+		if u == "" {
+			u = "root"
+		}
+		m.ansibleDraft.host.User = u
+		cmd := m.modal.OpenInput("ansible_host_key", "SSH Private Key Path (optional):", m.ansibleDraft.host.SSHPrivateKey, "/root/.ssh/id_rsa")
+		return m, cmd
+
+	case "ansible_host_key":
+		m.ansibleDraft.host.SSHPrivateKey = strings.TrimSpace(val)
+		cmd := m.modal.OpenInput("ansible_host_pwd", "SSH Password (optional, leave empty if using key):", m.ansibleDraft.host.SSHPassword, "")
+		return m, cmd
+
+	case "ansible_host_pwd":
+		m.ansibleDraft.host.SSHPassword = val
+		cmd := m.modal.OpenInput("ansible_host_py", "Python Interpreter Path (optional):", m.ansibleDraft.host.PythonInterpreter, "/usr/bin/python3")
+		return m, cmd
+
+	case "ansible_host_py":
+		m.ansibleDraft.host.PythonInterpreter = strings.TrimSpace(val)
+		m.ansiblePanel.UpsertHost(m.ansibleDraft.groupIdx, m.ansibleDraft.hostIdx, m.ansibleDraft.host)
+		m.ansibleDraft = nil
+		m.syncSubModels()
+		return m, nil
+	}
+	return m, nil
+}
+
+func (m *RootModel) runAnsiblePingCmd(groupName string) tea.Cmd {
+	cfgCopy := *m.ansiblePanel.Config()
+	return func() tea.Msg {
+		invFile, err := ansible.GenerateInventoryFile(&cfgCopy)
+		if err != nil {
+			return taskFinishedMsg{
+				ServiceName: "ansible",
+				ActionName:  "ping",
+				Output:      fmt.Sprintf("Failed to generate inventory: %v", err),
+				Err:         err,
+			}
+		}
+		defer os.Remove(invFile)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		var outBuf bytes.Buffer
+		exec := ansible.NewExecutor(&cfgCopy, invFile)
+		runErr := exec.RunAnsibleWithOpts(ctx, groupName, "ping", "", ansible.AdhocOpts{}, &outBuf, &outBuf)
+		results := ansible.ParsePingOutput(outBuf.String())
+		if len(results) == 0 {
+			output := outBuf.String()
+			if output == "" && runErr != nil {
+				output = runErr.Error()
+			}
+			return taskFinishedMsg{
+				ServiceName: "ansible",
+				ActionName:  "ping",
+				Output:      output,
+				Err:         runErr,
+			}
+		}
+		var sb strings.Builder
+		for _, r := range results {
+			sb.WriteString(fmt.Sprintf("%-20s %-12s %s\n", r.IP, r.Status, r.Message))
+		}
+		return taskFinishedMsg{
+			ServiceName: "ansible",
+			ActionName:  "ping",
+			Output:      sb.String(),
+			Err:         runErr,
+		}
 	}
 }

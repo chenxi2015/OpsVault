@@ -624,6 +624,26 @@ func TestMilvusContainerSpec(t *testing.T) {
 	if len(creds) != 2 {
 		t.Fatalf("creds len = %d, expected 2", len(creds))
 	}
+
+	drv.SetAuthEnabled(true)
+	authCfg, _, err := drv.containerSpec()
+	if err != nil {
+		t.Fatalf("containerSpec with auth: %v", err)
+	}
+	foundAuthEnv := false
+	for _, env := range authCfg.Env {
+		if env == "COMMON_SECURITY_AUTHORIZATIONENABLED=true" {
+			foundAuthEnv = true
+			break
+		}
+	}
+	if !foundAuthEnv {
+		t.Fatalf("expected COMMON_SECURITY_AUTHORIZATIONENABLED=true in env, got %#v", authCfg.Env)
+	}
+	authCreds := drv.GetCredentials()
+	if len(authCreds) != 5 {
+		t.Fatalf("auth creds len = %d, expected 5", len(authCreds))
+	}
 }
 
 

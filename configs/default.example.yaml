@@ -145,6 +145,7 @@ milvus:
   image: "milvusdb/milvus:v2.4.15"                # Milvus 向量数据库 Docker 镜像标签 (Standalone 模式)
   port: 19530                                     # 映射到宿主机的 Milvus gRPC/REST API 端口
   metrics_port: 9091                              # 映射到宿主机的 Milvus Metrics 监控与健康检查端口
+  auth_enabled: false                             # 是否开启 Milvus RBAC 鉴权（开启后默认账号 root，默认密码 Milvus）
 ollama:
   image: "ollama/ollama:latest"                   # Ollama 大模型/Embedding 推理引擎 Docker 镜像标签
   port: 11434                                     # 映射到宿主机的 Ollama API 端口

@@ -96,10 +96,26 @@ func RenderCredentials(serviceName string, creds []Credential) string {
 		))
 	}
 
-	lines = append(lines, "")
-	lines = append(lines, warnStyle.Render("⚠️  此密码不会再次显示，请立即记录！"))
+	if hasSecretCredential(creds) {
+		lines = append(lines, "")
+		lines = append(lines, warnStyle.Render("⚠️  此密码不会再次显示，请立即记录！"))
+	}
 
 	return boxStyle.Render(strings.Join(lines, "\n"))
+}
+
+// hasSecretCredential reports whether any credential label represents a secret or password.
+func hasSecretCredential(creds []Credential) bool {
+	secretKeywords := []string{"password", "pwd", "secret", "token", "key", "密码", "密钥"}
+	for _, c := range creds {
+		lower := strings.ToLower(c.Label)
+		for _, kw := range secretKeywords {
+			if strings.Contains(lower, kw) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // PrintCredentials prints a styled credential card to stdout after successful installation.

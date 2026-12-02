@@ -287,6 +287,7 @@ func applyDefaultConfig(v *viper.Viper) {
 	v.SetDefault("milvus.image", "milvusdb/milvus:v2.4.15")
 	v.SetDefault("milvus.port", 19530)
 	v.SetDefault("milvus.metrics_port", 9091)
+	v.SetDefault("milvus.auth_enabled", false)
 
 	v.SetDefault("ollama.image", "ollama/ollama:latest")
 	v.SetDefault("ollama.port", 11434)

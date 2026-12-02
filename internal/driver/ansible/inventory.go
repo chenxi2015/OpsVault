@@ -6,31 +6,34 @@ import (
 	"path/filepath"
 	"strings"
 
+	"OpsVault/pkg/fileutil"
+
 	"github.com/spf13/viper"
+	"go.yaml.in/yaml/v3"
 )
 
 // HostConfig defines the SSH connection details for a remote host.
 type HostConfig struct {
-	IP                string `mapstructure:"ip"`
-	Port              int    `mapstructure:"port"`
-	User              string `mapstructure:"user"`
-	SSHPrivateKey     string `mapstructure:"ssh_private_key"`
-	SSHPassword       string `mapstructure:"ssh_password"`
-	PythonInterpreter string `mapstructure:"python_interpreter"`
+	IP                string `mapstructure:"ip" yaml:"ip"`
+	Port              int    `mapstructure:"port" yaml:"port"`
+	User              string `mapstructure:"user" yaml:"user"`
+	SSHPassword       string `mapstructure:"ssh_password" yaml:"ssh_password"`
+	SSHPrivateKey     string `mapstructure:"ssh_private_key" yaml:"ssh_private_key"`
+	PythonInterpreter string `mapstructure:"python_interpreter" yaml:"python_interpreter"`
 }
 
 // GroupConfig represents a group of hosts.
 type GroupConfig struct {
-	Name  string       `mapstructure:"name"`
-	Hosts []HostConfig `mapstructure:"hosts"`
+	Name  string       `mapstructure:"name" yaml:"name"`
+	Hosts []HostConfig `mapstructure:"hosts" yaml:"hosts"`
 }
 
 // Config wraps all ansible-related configurations.
 type Config struct {
-	BinPath         string        `mapstructure:"bin_path"`
-	PlaybookBinPath string        `mapstructure:"playbook_bin_path"`
-	TempDir         string        `mapstructure:"temp_dir"`
-	Groups          []GroupConfig `mapstructure:"groups"`
+	BinPath         string        `mapstructure:"bin_path" yaml:"bin_path"`
+	PlaybookBinPath string        `mapstructure:"playbook_bin_path" yaml:"playbook_bin_path"`
+	TempDir         string        `mapstructure:"temp_dir" yaml:"temp_dir"`
+	Groups          []GroupConfig `mapstructure:"groups" yaml:"-"`
 }
 
 // LoadConfig loads the Ansible configuration from viper.
@@ -114,4 +117,96 @@ func GenerateInventoryFile(cfg *Config) (string, error) {
 	}
 
 	return tempFile, nil
+}
+
+type ansibleFileRoot struct {
+	Ansible ansibleFileSection `yaml:"ansible"`
+}
+
+type ansibleFileSection struct {
+	BinPath         string               `yaml:"bin_path"`
+	PlaybookBinPath string               `yaml:"playbook_bin_path"`
+	TempDir         string               `yaml:"temp_dir"`
+	Inventory       ansibleFileInventory `yaml:"inventory"`
+}
+
+type ansibleFileInventory struct {
+	Groups []GroupConfig `yaml:"groups"`
+}
+
+// ResolveConfigFilePath locates an existing ansible.yaml across standard search paths,
+// or returns the default target path if none exists yet.
+func ResolveConfigFilePath() string {
+	for _, dir := range fileutil.GetConfigSearchPaths() {
+		candidate := filepath.Join(dir, "ansible.yaml")
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return filepath.Join(fileutil.GetDefaultConfigDir(), "ansible.yaml")
+}
+
+// LoadConfigFromFile loads Ansible configuration from a YAML file path (or defaults if absent).
+// If baseViper is non-nil and the file is absent, it falls back to LoadConfig(baseViper).
+func LoadConfigFromFile(filePath string, baseViper *viper.Viper) (*Config, error) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	v.SetConfigFile(filePath)
+	if err := v.ReadInConfig(); err != nil {
+		if os.IsNotExist(err) {
+			if baseViper != nil {
+				return LoadConfig(baseViper)
+			}
+			return &Config{
+				BinPath:         "ansible",
+				PlaybookBinPath: "ansible-playbook",
+				TempDir:         "./ansible_tmp",
+			}, nil
+		}
+		return nil, fmt.Errorf("failed to read %s: %w", filePath, err)
+	}
+	return LoadConfig(v)
+}
+
+// SaveConfigToFile writes the Ansible configuration in standard ansible.yaml format.
+func SaveConfigToFile(filePath string, cfg *Config) error {
+	if cfg == nil {
+		return fmt.Errorf("ansible config cannot be nil")
+	}
+	if err := fileutil.EnsureDir(filepath.Dir(filePath), 0755); err != nil {
+		return fmt.Errorf("failed to create config directory: %w", err)
+	}
+
+	binPath := cfg.BinPath
+	if binPath == "" {
+		binPath = "ansible"
+	}
+	playbookPath := cfg.PlaybookBinPath
+	if playbookPath == "" {
+		playbookPath = "ansible-playbook"
+	}
+	tempDir := cfg.TempDir
+	if tempDir == "" {
+		tempDir = "./ansible_tmp"
+	}
+
+	doc := ansibleFileRoot{
+		Ansible: ansibleFileSection{
+			BinPath:         binPath,
+			PlaybookBinPath: playbookPath,
+			TempDir:         tempDir,
+			Inventory: ansibleFileInventory{
+				Groups: cfg.Groups,
+			},
+		},
+	}
+
+	data, err := yaml.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("failed to marshal ansible config: %w", err)
+	}
+	if err := os.WriteFile(filePath, data, 0600); err != nil {
+		return fmt.Errorf("failed to write %s: %w", filePath, err)
+	}
+	return nil
 }

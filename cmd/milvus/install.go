@@ -9,6 +9,7 @@ import (
 )
 
 func (c *commandSet) newInstallCommand() *cobra.Command {
+	var authEnabled bool
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install Milvus vector database",
@@ -20,6 +21,9 @@ func (c *commandSet) newInstallCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if cmd.Flags().Changed("auth") {
+				drv.SetAuthEnabled(authEnabled)
+			}
 			if err := drv.Install(); err != nil {
 				return err
 			}
@@ -27,6 +31,7 @@ func (c *commandSet) newInstallCommand() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&authEnabled, "auth", false, "Enable Milvus RBAC authentication (default user: root, password: Milvus)")
 	return cmd
 }
 

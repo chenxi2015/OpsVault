@@ -17,6 +17,7 @@ type KeyMap struct {
 	Tab3    key.Binding
 	Tab4    key.Binding
 	Tab5    key.Binding
+	Tab6    key.Binding
 	Focus   key.Binding
 	Enter   key.Binding
 	Back    key.Binding
@@ -56,7 +57,7 @@ func DefaultKeyMap() KeyMap {
 		),
 		Tab1: key.NewBinding(
 			key.WithKeys("1"),
-			key.WithHelp("1-5", "jump tab"),
+			key.WithHelp("1-6", "jump tab"),
 		),
 		Tab2: key.NewBinding(
 			key.WithKeys("2"),
@@ -73,6 +74,10 @@ func DefaultKeyMap() KeyMap {
 		Tab5: key.NewBinding(
 			key.WithKeys("5"),
 			key.WithHelp("5", "config"),
+		),
+		Tab6: key.NewBinding(
+			key.WithKeys("6"),
+			key.WithHelp("6", "ansible"),
 		),
 		Focus: key.NewBinding(
 			key.WithKeys("tab"),
@@ -153,7 +158,7 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 	}
 }
 
-// MatchTabJump checks whether msg is a 1-5 tab jump shortcut and returns the 0-based tab index.
+// MatchTabJump checks whether msg is a 1-6 tab jump shortcut and returns the 0-based tab index.
 func (k KeyMap) MatchTabJump(msg tea.KeyMsg) (int, bool) {
 	switch {
 	case key.Matches(msg, k.Tab1):
@@ -166,6 +171,8 @@ func (k KeyMap) MatchTabJump(msg tea.KeyMsg) (int, bool) {
 		return 3, true
 	case key.Matches(msg, k.Tab5):
 		return 4, true
+	case key.Matches(msg, k.Tab6):
+		return 5, true
 	default:
 		return -1, false
 	}
