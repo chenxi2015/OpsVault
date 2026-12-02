@@ -137,6 +137,10 @@ func newDoctorCommand(cfg *viper.Viper, dockerFactory func() (*client.Client, er
 				var contentLines []string
 				contentLines = append(contentLines, titleLine)
 
+				if len(item.Ports) > 0 {
+					contentLines = append(contentLines, system.FormatPortTable(item.Ports))
+				}
+
 				if item.Suggestion != "" && item.Status != system.StatusOk {
 					contentLines = append(contentLines, fmt.Sprintf("💡 修复建议: %s", suggestionStyle.Render(item.Suggestion)))
 				}

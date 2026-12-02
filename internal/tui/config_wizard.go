@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/spf13/viper"
 )
 
 // ConfigCategory represents a grouped set of config keys.
@@ -239,40 +240,153 @@ var ConfigKeys = []string{
 	"gitlab.external_url",
 }
 
-// ConfigWizardView renders the config options list with categories on left and params on right.
-func ConfigWizardView(m RootModel) string {
-	// 1. Sidebar rendering
+// ConfigModel manages the interactive configuration viewer and editor panel.
+type ConfigModel struct {
+	theme            Theme
+	width            int
+	height           int
+	focus            focusRegion
+	selectedCategory int
+	selectedItem     int
+	config           *viper.Viper
+}
+
+// NewConfigModel initializes a configuration panel sub-model.
+func NewConfigModel(theme Theme, cfg *viper.Viper) ConfigModel {
+	return ConfigModel{
+		theme:  theme,
+		width:  100,
+		height: 24,
+		focus:  focusSidebar,
+		config: cfg,
+	}
+}
+
+// SetSize updates the panel dimensions.
+func (m *ConfigModel) SetSize(width, height int) {
+	if width <= 0 {
+		width = 100
+	} else if width < 56 {
+		width = 56
+	}
+	if height <= 0 {
+		height = 24
+	} else if height < 14 {
+		height = 14
+	}
+	m.width = width
+	m.height = height
+}
+
+// SetFocus updates the active focus region.
+func (m *ConfigModel) SetFocus(focus focusRegion) {
+	m.focus = focus
+}
+
+// SetConfig updates the viper config instance.
+func (m *ConfigModel) SetConfig(cfg *viper.Viper) {
+	m.config = cfg
+}
+
+// SetSelectedCategory sets the active configuration category index.
+func (m *ConfigModel) SetSelectedCategory(idx int) {
+	if len(ConfigCategories) == 0 {
+		m.selectedCategory = 0
+		return
+	}
+	m.selectedCategory = clampInt(idx, 0, len(ConfigCategories)-1)
+	m.selectedItem = 0
+}
+
+// SelectedCategory returns the active configuration category index.
+func (m ConfigModel) SelectedCategory() int {
+	return m.selectedCategory
+}
+
+// SetSelectedItem sets the active configuration key index within the category.
+func (m *ConfigModel) SetSelectedItem(idx int) {
+	cat := ConfigCategories[clampInt(m.selectedCategory, 0, len(ConfigCategories)-1)]
+	if len(cat.Keys) == 0 {
+		m.selectedItem = 0
+		return
+	}
+	m.selectedItem = clampInt(idx, 0, len(cat.Keys)-1)
+}
+
+// SelectedItem returns the active configuration key index.
+func (m ConfigModel) SelectedItem() int {
+	return m.selectedItem
+}
+
+// MoveSelection moves category or item selection by dir (+1 or -1).
+func (m *ConfigModel) MoveSelection(dir int) {
+	if m.focus == focusSidebar {
+		listLen := len(ConfigCategories)
+		m.selectedCategory += dir
+		if m.selectedCategory < 0 {
+			m.selectedCategory = listLen - 1
+		} else if m.selectedCategory >= listLen {
+			m.selectedCategory = 0
+		}
+		m.selectedItem = 0
+		return
+	}
+	if m.focus == focusDetail {
+		cat := ConfigCategories[m.selectedCategory]
+		listLen := len(cat.Keys)
+		if listLen == 0 {
+			return
+		}
+		m.selectedItem += dir
+		if m.selectedItem < 0 {
+			m.selectedItem = listLen - 1
+		} else if m.selectedItem >= listLen {
+			m.selectedItem = 0
+		}
+	}
+}
+
+// SelectedKey returns the currently selected configuration key path.
+func (m ConfigModel) SelectedKey() (string, bool) {
+	cat := ConfigCategories[clampInt(m.selectedCategory, 0, len(ConfigCategories)-1)]
+	if m.selectedItem < 0 || m.selectedItem >= len(cat.Keys) {
+		return "", false
+	}
+	return cat.Keys[m.selectedItem], true
+}
+
+// View renders the configuration categories sidebar and parameter details.
+func (m ConfigModel) View() string {
+	sidebarW, detailW := splitPaneWidths(m.width)
+	paneH := clampInt(m.height-4, 16, 26)
+
 	sidebarLines := []string{
-		lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12")).Render("Categories"),
-		lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("------------"),
+		m.theme.PanelTitle.Render("Categories"),
+		m.theme.Divider.Render(strings.Repeat("-", clampInt(sidebarW-6, 12, 26))),
 		"",
 	}
 
-	for idx, cat := range ConfigCategories {
-		line := cat.Name
-		if idx == m.selectedConfigCategory {
+	maxCatVisible := clampInt(paneH-6, 8, len(ConfigCategories))
+	catStart, catEnd := visibleWindow(m.selectedCategory, len(ConfigCategories), maxCatVisible)
+	for idx := catStart; idx < catEnd; idx++ {
+		cat := ConfigCategories[idx]
+		if idx == m.selectedCategory {
 			if m.focus == focusSidebar {
-				// Focused Category highlight
-				selectedStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("10"))
-				sidebarLines = append(sidebarLines, selectedStyle.Render("> "+line))
+				sidebarLines = append(sidebarLines, m.theme.SelectedRow.Render("> "+cat.Name))
 			} else {
-				// Unfocused but selected Category highlight
-				selectedStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14"))
-				sidebarLines = append(sidebarLines, selectedStyle.Render("* "+line))
+				sidebarLines = append(sidebarLines, m.theme.ActiveRow.Render("* "+cat.Name))
 			}
 		} else {
-			sidebarLines = append(sidebarLines, "  "+line)
+			sidebarLines = append(sidebarLines, "  "+cat.Name)
 		}
 	}
 
-	// 2. Details rendering
-	detailLines := []string{}
-	selectedCat := ConfigCategories[m.selectedConfigCategory]
-	detailLines = append(detailLines,
-		lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14")).Render(strings.ToUpper(selectedCat.Name)+" CONFIGURATIONS"),
-		lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("--------------------------------------------"),
+	selectedCat := ConfigCategories[clampInt(m.selectedCategory, 0, len(ConfigCategories)-1)]
+	detailLines := []string{
+		m.theme.PanelTitle.Render(strings.ToUpper(selectedCat.Name) + " CONFIGURATIONS"),
+		m.theme.Divider.Render(strings.Repeat("-", clampInt(detailW-6, 20, 52))),
 		"",
-	)
+	}
 
 	for idx, key := range selectedCat.Keys {
 		val := ""
@@ -281,51 +395,49 @@ func ConfigWizardView(m RootModel) string {
 		}
 
 		line := fmt.Sprintf("%-28s : %s", key, val)
-
-		if idx == m.selectedConfigItem {
+		if idx == m.selectedItem {
 			if m.focus == focusDetail {
-				// Focused Config Item highlight
-				selectedStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("10"))
-				detailLines = append(detailLines, selectedStyle.Render("> "+line))
+				detailLines = append(detailLines, m.theme.SelectedRow.Render("> "+line))
 			} else {
-				// Unfocused Config Item
-				selectedStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("10"))
-				detailLines = append(detailLines, selectedStyle.Render("  "+line))
+				detailLines = append(detailLines, m.theme.HintKey.Render("  "+line))
 			}
 		} else {
 			detailLines = append(detailLines, "  "+line)
 		}
 	}
 
-	// Pad detail lines to match height
-	for len(detailLines) < 14 {
+	for len(detailLines) < paneH-6 {
 		detailLines = append(detailLines, "")
 	}
 
-	// Hints at the bottom
 	hints := []string{
 		"",
-		lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render("Press [Tab] to switch sidebar/details pane."),
-		lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render("Press [Enter] to select category / edit parameter."),
-		lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render("Press [Esc] to exit details, [s] to save configurations."),
+		m.theme.MutedText.Render("Press [Tab] to switch sidebar/details pane."),
+		m.theme.MutedText.Render("Press [Enter] to select category / edit parameter."),
+		m.theme.MutedText.Render("Press [Esc] to exit details, [s] to save configurations."),
 	}
 	detailLines = append(detailLines, hints...)
 
-	sidebarBox := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("240")).
-		Padding(1, 2).
-		Width(24).
-		Height(21).
-		Render(strings.Join(sidebarLines, "\n"))
+	sidebarBorder := m.theme.UnfocusedBorder
+	detailBorder := m.theme.UnfocusedBorder
+	if m.focus == focusSidebar {
+		sidebarBorder = m.theme.FocusedBorder
+	} else if m.focus == focusDetail {
+		detailBorder = m.theme.FocusedBorder
+	}
 
-	detailBox := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("240")).
-		Padding(1, 2).
-		Width(64).
-		Height(21).
-		Render(strings.Join(detailLines, "\n"))
+	sidebarBox := sidebarBorder.Width(sidebarW).Height(paneH).Render(strings.Join(sidebarLines, "\n"))
+	detailBox := detailBorder.Width(detailW).Height(paneH).Render(strings.Join(detailLines, "\n"))
 
 	return lipgloss.JoinHorizontal(lipgloss.Top, sidebarBox, "  ", detailBox)
+}
+
+// ConfigWizardView renders the config options list with categories on left and params on right.
+func ConfigWizardView(m RootModel) string {
+	c := NewConfigModel(DefaultTheme(), m.config)
+	c.SetSize(m.width, m.height)
+	c.SetFocus(m.focus)
+	c.SetSelectedCategory(m.selectedConfigCategory)
+	c.SetSelectedItem(m.selectedConfigItem)
+	return c.View()
 }

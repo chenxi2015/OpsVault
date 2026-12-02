@@ -29,12 +29,23 @@ const (
 	StatusFail DiagnosticStatus = "FAIL"
 )
 
+// PortCheckDetail holds structured port availability info for CLI and TUI rendering.
+type PortCheckDetail struct {
+	Service   string `json:"service"`
+	Port      int    `json:"port"`
+	ConfigKey string `json:"config_key"`
+	InUse     bool   `json:"in_use"`
+	PID       int    `json:"pid,omitempty"`
+	Process   string `json:"process,omitempty"`
+}
+
 // DiagnosticItem holds the result of a single check.
 type DiagnosticItem struct {
-	Name       string           `json:"name"`
-	Status     DiagnosticStatus `json:"status"`
-	Message    string           `json:"message"`
-	Suggestion string           `json:"suggestion,omitempty"`
+	Name       string            `json:"name"`
+	Status     DiagnosticStatus  `json:"status"`
+	Message    string            `json:"message"`
+	Suggestion string            `json:"suggestion,omitempty"`
+	Ports      []PortCheckDetail `json:"ports,omitempty"`
 }
 
 // RunDiagnostics executes all system checks and returns a list of results.
@@ -294,53 +305,47 @@ func checkPorts(config *viper.Viper) DiagnosticItem {
 		{Service: "Node Exporter", ConfigKey: "node_exporter.port", Default: 9100},
 	}
 
-	type Row struct {
-		Service    string
-		ConfigPort int
-		ConfigKey  string
-		Status     string
-		Occupant   string
-	}
-
-	var rows []Row
-	hasOccupied := false
+	var details []PortCheckDetail
 	var occupiedNames []string
 
 	for _, pt := range portsToCheck {
 		port := pt.Default
-		configKeyDisplay := pt.ConfigKey
 		if config != nil && pt.ConfigKey != "nginx (默认)" {
 			if val := config.GetInt(pt.ConfigKey); val != 0 {
 				port = val
 			}
 		}
 
-		statusStr := lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Bold(true).Render("[未使用]")
-		occupantStr := "-"
-
+		detail := PortCheckDetail{
+			Service:   pt.Service,
+			Port:      port,
+			ConfigKey: pt.ConfigKey,
+		}
 		if err := CheckPortAvailable(port); err != nil {
-			statusStr = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Bold(true).Render("[已占用]")
-			hasOccupied = true
-			occupiedNames = append(occupiedNames, fmt.Sprintf("%d (%s)", port, pt.Service))
-
-			// Try to find the process occupying the port
+			detail.InUse = true
+			occupiedNames = append(occupiedNames, fmt.Sprintf("%d(%s)", port, pt.Service))
 			if pid, procName, err := GetPortOccupant(port); err == nil {
-				occupantStr = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Render(fmt.Sprintf("%d/%s", pid, procName))
-			} else {
-				occupantStr = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Render("未知进程")
+				detail.PID = pid
+				detail.Process = procName
 			}
 		}
-
-		rows = append(rows, Row{
-			Service:    pt.Service,
-			ConfigPort: port,
-			ConfigKey:  configKeyDisplay,
-			Status:     statusStr,
-			Occupant:   occupantStr,
-		})
+		details = append(details, detail)
 	}
 
-	// Build tabular output
+	item.Ports = details
+	if len(occupiedNames) > 0 {
+		item.Status = StatusFail
+		item.Message = fmt.Sprintf("%d 个关键端口中有 %d 个被占用: %s", len(details), len(occupiedNames), strings.Join(occupiedNames, ", "))
+		item.Suggestion = "请停止占用这些端口的本地服务，或者修改 configs/default.yaml 中对应组件的端口绑定配置。"
+	} else {
+		item.Status = StatusOk
+		item.Message = fmt.Sprintf("%d 个关键端口全部可用", len(details))
+	}
+	return item
+}
+
+// FormatPortTable renders structured port details into a styled CLI table.
+func FormatPortTable(details []PortCheckDetail) string {
 	var tableLines []string
 	col1Width := 20 // 服务名称
 	col2Width := 8  // 配置端口
@@ -348,16 +353,15 @@ func checkPorts(config *viper.Viper) DiagnosticItem {
 	col4Width := 10 // 当前状态
 	col5Width := 18 // 占用进程
 
-	// Top border
-	tableLines = append(tableLines, fmt.Sprintf("+%s+%s+%s+%s+%s+",
+	border := fmt.Sprintf("+%s+%s+%s+%s+%s+",
 		strings.Repeat("-", col1Width+2),
 		strings.Repeat("-", col2Width+2),
 		strings.Repeat("-", col3Width+2),
 		strings.Repeat("-", col4Width+2),
 		strings.Repeat("-", col5Width+2),
-	))
+	)
 
-	// Headers
+	tableLines = append(tableLines, border)
 	tableLines = append(tableLines, fmt.Sprintf("| %s | %s | %s | %s | %s |",
 		padRight("服务名称", col1Width),
 		padRight("配置端口", col2Width),
@@ -365,47 +369,31 @@ func checkPorts(config *viper.Viper) DiagnosticItem {
 		padRight("当前状态", col4Width),
 		padRight("占用进程", col5Width),
 	))
+	tableLines = append(tableLines, border)
 
-	// Separator
-	tableLines = append(tableLines, fmt.Sprintf("+%s+%s+%s+%s+%s+",
-		strings.Repeat("-", col1Width+2),
-		strings.Repeat("-", col2Width+2),
-		strings.Repeat("-", col3Width+2),
-		strings.Repeat("-", col4Width+2),
-		strings.Repeat("-", col5Width+2),
-	))
+	for _, d := range details {
+		statusStr := lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Bold(true).Render("[未使用]")
+		occupantStr := "-"
+		if d.InUse {
+			statusStr = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Bold(true).Render("[已占用]")
+			if d.PID > 0 && d.Process != "" {
+				occupantStr = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Render(fmt.Sprintf("%d/%s", d.PID, d.Process))
+			} else {
+				occupantStr = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Render("未知进程")
+			}
+		}
 
-	// Row data
-	for _, r := range rows {
 		tableLines = append(tableLines, fmt.Sprintf("| %s | %s | %s | %s | %s |",
-			padRight(r.Service, col1Width),
-			padRight(strconv.Itoa(r.ConfigPort), col2Width),
-			padRight(r.ConfigKey, col3Width),
-			padRight(r.Status, col4Width),
-			padRight(r.Occupant, col5Width),
+			padRight(d.Service, col1Width),
+			padRight(strconv.Itoa(d.Port), col2Width),
+			padRight(d.ConfigKey, col3Width),
+			padRight(statusStr, col4Width),
+			padRight(occupantStr, col5Width),
 		))
 	}
 
-	// Bottom border
-	tableLines = append(tableLines, fmt.Sprintf("+%s+%s+%s+%s+%s+",
-		strings.Repeat("-", col1Width+2),
-		strings.Repeat("-", col2Width+2),
-		strings.Repeat("-", col3Width+2),
-		strings.Repeat("-", col4Width+2),
-		strings.Repeat("-", col5Width+2),
-	))
-
-	tableStr := "\n" + strings.Join(tableLines, "\n")
-
-	if hasOccupied {
-		item.Status = StatusFail
-		item.Message = fmt.Sprintf("关键端口占用情况如下: %s", tableStr)
-		item.Suggestion = "请停止占用这些端口的本地服务，或者修改 configs/default.yaml 中对应组件的端口绑定配置。"
-	} else {
-		item.Status = StatusOk
-		item.Message = "关键端口未被占用" + tableStr
-	}
-	return item
+	tableLines = append(tableLines, border)
+	return strings.Join(tableLines, "\n")
 }
 
 func checkCompilationTools() DiagnosticItem {

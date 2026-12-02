@@ -278,4 +278,100 @@ func TestConfigWizardViewWithDefaultYaml(t *testing.T) {
 	}
 }
 
+func TestRootModelNumberKeyTabJump(t *testing.T) {
+	model := NewRootModel(StaticStatusProvider{
+		"nginx": {Name: "nginx", Status: "running", Running: true},
+	})
+	root := &model
+
+	for idx, r := range []rune{'1', '2', '3', '4', '5'} {
+		updated, _ := root.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		root = updated.(*RootModel)
+		if root.active != idx {
+			t.Fatalf("after pressing %q, active = %d, want %d", r, root.active, idx)
+		}
+	}
+}
+
+func TestRootModelHelpToggle(t *testing.T) {
+	model := NewRootModel(StaticStatusProvider{})
+	root := &model
+
+	if root.help.ShowAll {
+		t.Fatal("expected help.ShowAll to be false initially")
+	}
+
+	updated, _ := root.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	root = updated.(*RootModel)
+	if !root.help.ShowAll {
+		t.Fatal("expected '?' to expand full help")
+	}
+	if view := root.View(); !strings.Contains(view, "restart/run") {
+		t.Fatalf("expanded help view missing full bindings:\n%s", view)
+	}
+
+	updated, _ = root.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	root = updated.(*RootModel)
+	if root.help.ShowAll {
+		t.Fatal("expected second '?' to collapse full help")
+	}
+}
+
+func TestRootModelModalSuppressesGlobalShortcuts(t *testing.T) {
+	model := NewRootModel(StaticStatusProvider{})
+	model.config = viper.New()
+	root := &model
+	root.active = 4 // Config tab
+	root.modal.OpenInput("config|system.root_dir", "Enter new value:", "", "")
+
+	for _, r := range []rune{'1', '?', 'q'} {
+		updated, cmd := root.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		root = updated.(*RootModel)
+		if root.active != 4 {
+			t.Fatalf("modal should suppress tab jump on %q, active = %d", r, root.active)
+		}
+		if root.help.ShowAll {
+			t.Fatal("modal should suppress '?' help toggle")
+		}
+		if cmd != nil {
+			if _, isQuit := cmd().(tea.QuitMsg); isQuit {
+				t.Fatalf("modal should suppress quit on %q", r)
+			}
+		}
+	}
+
+	if got := root.modal.Value(); got != "1?q" {
+		t.Fatalf("modal input value = %q, want %q", got, "1?q")
+	}
+}
+
+func TestRootModelWindowResizeDoesNotPanic(t *testing.T) {
+	model := NewRootModel(StaticStatusProvider{
+		"nginx": {Name: "nginx", Mode: driver.ModeBinary, Status: "running", Running: true},
+		"mysql": {Name: "mysql", Mode: driver.ModeDocker, Status: "healthy", Running: true},
+	})
+	root := &model
+	root.drawerMode = drawerTasks
+	root.drawer.SetMode(drawerTasks)
+	root.drawer.SetContent("sample task output")
+
+	sizes := []tea.WindowSizeMsg{
+		{Width: 40, Height: 12},
+		{Width: 80, Height: 24},
+		{Width: 160, Height: 48},
+	}
+
+	for _, sz := range sizes {
+		updated, _ := root.Update(sz)
+		root = updated.(*RootModel)
+		for tab := 0; tab < 5; tab++ {
+			root.active = tab
+			root.syncSubModels()
+			if view := root.View(); view == "" {
+				t.Fatalf("empty view for tab %d at size %dx%d", tab, sz.Width, sz.Height)
+			}
+		}
+	}
+}
+
 

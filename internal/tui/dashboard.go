@@ -4,81 +4,222 @@ import (
 	"fmt"
 	"strings"
 
+	"OpsVault/internal/driver"
+
+	"github.com/charmbracelet/bubbles/table"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/spf13/viper"
 )
 
-func DashboardView(m RootModel) string {
-	var lines []string
-	lines = append(lines, "Services Dashboard Overview:")
-	if m.lastErr != nil {
-		lines = append(lines, "", lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Render("Last Error: "+m.lastErr.Error()))
+// DashboardModel renders the service overview using bubbles/table.
+type DashboardModel struct {
+	table    table.Model
+	theme    Theme
+	width    int
+	height   int
+	focused  bool
+	lastErr  error
+	registry []ServiceRef
+}
+
+// NewDashboardModel initializes the dashboard table model.
+func NewDashboardModel(theme Theme, registry []ServiceRef) DashboardModel {
+	cols := dashboardColumns(80)
+	t := table.New(
+		table.WithColumns(cols),
+		table.WithFocused(true),
+		table.WithHeight(12),
+	)
+
+	s := table.DefaultStyles()
+	s.Header = theme.PanelTitle.
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderForeground(theme.Muted).
+		BorderBottom(true).
+		Bold(true)
+	s.Selected = theme.SelectedRow
+	t.SetStyles(s)
+
+	return DashboardModel{
+		table:    t,
+		theme:    theme,
+		width:    80,
+		height:   20,
+		focused:  true,
+		registry: registry,
 	}
-	lines = append(lines, "")
+}
 
-	borderStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+func dashboardColumns(width int) []table.Column {
+	avail := width - 10
+	if avail < 52 {
+		avail = 52
+	}
+	serviceW := 14
+	statusW := 18
+	versionW := 18
+	portsW := avail - serviceW - statusW - versionW
+	if portsW < 14 {
+		portsW = 14
+	}
+	return []table.Column{
+		{Title: "Service", Width: serviceW},
+		{Title: "Status", Width: statusW},
+		{Title: "Version", Width: versionW},
+		{Title: "Ports", Width: portsW},
+	}
+}
 
-	// Create headers
-	headerStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
-	lines = append(lines, fmt.Sprintf("  %-12s  %-12s  %-15s  %-20s",
-		headerStyle.Render("Service"),
-		headerStyle.Render("Status"),
-		headerStyle.Render("Version"),
-		headerStyle.Render("Ports")))
-	lines = append(lines, "  "+borderStyle.Render(strings.Repeat("-", 62)))
+func formatTableStatusCell(status string) string {
+	normalized := strings.ToLower(strings.TrimSpace(status))
+	switch normalized {
+	case "running", "healthy", "ok", "up":
+		return "● " + status
+	case "not installed", "uninstalled", "starting", "warn", "warning":
+		return "▲ " + status
+	case "stopped", "exited", "down":
+		return "○ " + status
+	default:
+		return "✕ " + status
+	}
+}
 
-	for idx, ref := range m.registry {
-		status := m.findService(ref.Name)
+// SetSize updates the table dimensions and recalculates column widths.
+func (m *DashboardModel) SetSize(width, height int) {
+	if width < 56 {
+		width = 56
+	}
+	if height < 8 {
+		height = 8
+	}
+	m.width = width
+	m.height = height
+	m.table.SetColumns(dashboardColumns(width))
+	m.table.SetWidth(width - 2)
+
+	tableH := height - 6
+	if tableH < 6 {
+		tableH = 6
+	}
+	if len(m.registry) > 0 && tableH > len(m.registry)+3 {
+		tableH = len(m.registry) + 3
+	}
+	m.table.SetHeight(tableH)
+}
+
+// SetFocused toggles keyboard focus on the dashboard table.
+func (m *DashboardModel) SetFocused(focused bool) {
+	m.focused = focused
+	m.table.Focus()
+	if !focused {
+		m.table.Blur()
+	}
+}
+
+// SetData refreshes table rows from the latest service statuses.
+func (m *DashboardModel) SetData(registry []ServiceRef, services []driver.ServiceStatus, cfg *viper.Viper, lastErr error) {
+	m.registry = registry
+	m.lastErr = lastErr
+
+	statusMap := make(map[string]driver.ServiceStatus, len(services))
+	for _, svc := range services {
+		statusMap[svc.Name] = svc
+	}
+
+	rows := make([]table.Row, 0, len(registry))
+	for _, ref := range registry {
 		statusStr := "unknown"
 		versionStr := "-"
 		portsStr := "-"
 
-		if status != nil {
-			statusStr = status.Status
-			if status.Version != "" {
-				versionStr = status.Version
+		if st, ok := statusMap[ref.Name]; ok {
+			statusStr = st.Status
+			if st.Version != "" {
+				versionStr = st.Version
 			}
-			if len(status.Ports) > 0 {
-				portsStr = strings.Join(status.Ports, ",")
+			if len(st.Ports) > 0 {
+				portsStr = strings.Join(st.Ports, ",")
 			}
 		}
 
-		// Color status
-		var statusColored string
-		if statusStr == "running" || statusStr == "healthy" {
-			statusColored = lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Render(statusStr)
-		} else if statusStr == "stopped" || statusStr == "exited" {
-			statusColored = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render(statusStr)
-		} else if statusStr == "not installed" {
-			statusColored = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Render(statusStr)
-		} else {
-			statusColored = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Render(statusStr)
+		if ref.Name == "nginx" && statusStr == "not installed" && cfg != nil {
+			if v := cfg.GetString("nginx.version"); v != "" {
+				versionStr = v
+			}
 		}
 
-		// If nginx is not installed, it shows "not installed" but we can still show Nginx version from config
-		if ref.Name == "nginx" && statusStr == "not installed" && m.config != nil {
-			versionStr = m.config.GetString("nginx.version")
-		}
-
-		lineContent := fmt.Sprintf("%-12s  %-12s  %-15s  %-20s", ref.Name, statusColored, versionStr, portsStr)
-
-		if m.focus == focusSidebar && idx == m.selectedServiceIndex {
-			selectedStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("10"))
-			lines = append(lines, selectedStyle.Render("> "+lineContent))
-		} else {
-			lines = append(lines, "  "+lineContent)
-		}
+		rows = append(rows, table.Row{
+			ref.Name,
+			formatTableStatusCell(statusStr),
+			versionStr,
+			portsStr,
+		})
 	}
 
-	lines = append(lines, "")
-	if m.focus == focusSidebar {
-		lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render("Press Up/Down to navigate, Enter to manage service, left/right arrow to switch tabs."))
+	cursor := m.table.Cursor()
+	m.table.SetRows(rows)
+	if len(rows) > 0 {
+		if cursor >= len(rows) {
+			cursor = len(rows) - 1
+		}
+		if cursor < 0 {
+			cursor = 0
+		}
+		m.table.SetCursor(cursor)
+	}
+}
+
+// Cursor returns the currently selected row index.
+func (m DashboardModel) Cursor() int {
+	return m.table.Cursor()
+}
+
+// SetCursor moves the selected row index.
+func (m *DashboardModel) SetCursor(idx int) {
+	m.table.SetCursor(idx)
+}
+
+// SelectedService returns the currently highlighted service reference.
+func (m DashboardModel) SelectedService() (ServiceRef, bool) {
+	idx := m.table.Cursor()
+	if idx < 0 || idx >= len(m.registry) {
+		return ServiceRef{}, false
+	}
+	return m.registry[idx], true
+}
+
+// Update forwards navigation messages to the underlying table.
+func (m *DashboardModel) Update(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	m.table, cmd = m.table.Update(msg)
+	return cmd
+}
+
+// View renders the dashboard overview table and action hints.
+func (m DashboardModel) View() string {
+	var lines []string
+	lines = append(lines, m.theme.PanelTitle.Render("Services Dashboard Overview"))
+	if m.lastErr != nil {
+		lines = append(lines, m.theme.ErrorText.Render("Last Error: "+m.lastErr.Error()))
+	}
+	lines = append(lines, "", m.table.View(), "")
+
+	if m.focused {
+		lines = append(lines, m.theme.MutedText.Render("Press ↑/↓ or j/k to navigate, Enter to manage service, ←/→ or 1-5 to switch tabs."))
 	} else {
-		lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render("Press Tab to change focus, left/right arrow to switch tabs."))
+		lines = append(lines, m.theme.MutedText.Render("Press Tab to change focus, ←/→ or 1-5 to switch tabs."))
 	}
 
-	// Action shortcuts hint
-	lines = append(lines, "", "⚡ Quick Actions for selected service:")
-	lines = append(lines, "  s: Start   x: Stop   r: Restart   l: Logs   d: Uninstall")
+	lines = append(lines, "",
+		fmt.Sprintf("Quick Actions: [%s] Start  [%s] Stop  [%s] Restart  [%s] Logs  [%s] Uninstall",
+			m.theme.HintKey.Render("s"),
+			m.theme.HintKey.Render("x"),
+			m.theme.HintKey.Render("r"),
+			m.theme.HintKey.Render("l"),
+			m.theme.HintKey.Render("d"),
+		),
+	)
 
 	return strings.Join(lines, "\n")
 }

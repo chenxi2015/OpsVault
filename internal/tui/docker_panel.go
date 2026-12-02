@@ -8,38 +8,147 @@ import (
 	"OpsVault/pkg/dockercli"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/spf13/viper"
 )
 
-func DockerPanelView(m RootModel) string {
-	// Filter registry for Docker services
-	var dockerServices []ServiceRef
+// DockerModel manages the Docker services split-pane panel.
+type DockerModel struct {
+	theme         Theme
+	width         int
+	height        int
+	focus         focusRegion
+	selectedIndex int
+	registry      []ServiceRef
+	services      []driver.ServiceStatus
+	config        *viper.Viper
+}
+
+// NewDockerModel initializes a Docker panel sub-model.
+func NewDockerModel(theme Theme) DockerModel {
+	return DockerModel{
+		theme:  theme,
+		width:  100,
+		height: 22,
+		focus:  focusSidebar,
+	}
+}
+
+// SetSize updates the panel dimensions.
+func (m *DockerModel) SetSize(width, height int) {
+	if width < 56 {
+		width = 56
+	}
+	if height < 12 {
+		height = 12
+	}
+	m.width = width
+	m.height = height
+}
+
+// SetFocus updates the active focus region.
+func (m *DockerModel) SetFocus(focus focusRegion) {
+	m.focus = focus
+}
+
+// SetData updates the service registry, statuses, and config reference.
+func (m *DockerModel) SetData(registry []ServiceRef, services []driver.ServiceStatus, cfg *viper.Viper) {
+	m.registry = registry
+	m.services = services
+	m.config = cfg
+	dock := m.dockerServices()
+	if len(dock) > 0 && m.selectedIndex >= len(dock) {
+		m.selectedIndex = len(dock) - 1
+	}
+	if m.selectedIndex < 0 {
+		m.selectedIndex = 0
+	}
+}
+
+// SetSelectedIndex sets the selected Docker service index.
+func (m *DockerModel) SetSelectedIndex(idx int) {
+	dock := m.dockerServices()
+	if len(dock) == 0 {
+		m.selectedIndex = 0
+		return
+	}
+	if idx < 0 {
+		idx = 0
+	} else if idx >= len(dock) {
+		idx = len(dock) - 1
+	}
+	m.selectedIndex = idx
+}
+
+// SelectedIndex returns the currently selected Docker service index.
+func (m DockerModel) SelectedIndex() int {
+	return m.selectedIndex
+}
+
+// MoveSelection moves the sidebar selection by dir (+1 or -1) with wraparound.
+func (m *DockerModel) MoveSelection(dir int) {
+	dock := m.dockerServices()
+	if len(dock) == 0 {
+		return
+	}
+	m.selectedIndex += dir
+	if m.selectedIndex < 0 {
+		m.selectedIndex = len(dock) - 1
+	} else if m.selectedIndex >= len(dock) {
+		m.selectedIndex = 0
+	}
+}
+
+// SelectedService returns the currently selected Docker service reference.
+func (m DockerModel) SelectedService() (ServiceRef, bool) {
+	dock := m.dockerServices()
+	if m.selectedIndex < 0 || m.selectedIndex >= len(dock) {
+		return ServiceRef{}, false
+	}
+	return dock[m.selectedIndex], true
+}
+
+func (m DockerModel) dockerServices() []ServiceRef {
+	var out []ServiceRef
 	for _, ref := range m.registry {
 		if ref.Name != "nginx" {
-			dockerServices = append(dockerServices, ref)
+			out = append(out, ref)
 		}
 	}
+	return out
+}
 
+func (m DockerModel) findService(name string) *driver.ServiceStatus {
+	for i := range m.services {
+		if m.services[i].Name == name {
+			s := m.services[i]
+			return &s
+		}
+	}
+	return nil
+}
+
+// View renders the Docker services sidebar and detail pane.
+func (m DockerModel) View() string {
+	dockerServices := m.dockerServices()
 	if len(dockerServices) == 0 {
-		return "No Docker services configured."
+		return m.theme.MutedText.Render("No Docker services configured.")
 	}
 
-	// Double check selected index bounds
-	if m.selectedServiceIndex >= len(dockerServices) {
-		return "Out of bounds"
-	}
-	selectedRef := dockerServices[m.selectedServiceIndex]
+	idx := clampInt(m.selectedIndex, 0, len(dockerServices)-1)
+	selectedRef := dockerServices[idx]
 
-	// 1. Render Left Sidebar
+	sidebarW, detailW := splitPaneWidths(m.width)
+	paneH := clampInt(m.height-4, 14, 24)
+
 	sidebarLines := []string{
-		lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12")).Render("Docker Services"),
-		lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("---------------"),
+		m.theme.PanelTitle.Render("Docker Services"),
+		m.theme.Divider.Render(strings.Repeat("-", clampInt(sidebarW-6, 12, 26))),
 	}
 
-	// Sliding window for dockerServices
-	maxVisible := 14
+	maxVisible := clampInt(paneH-5, 6, 16)
 	start := 0
-	if m.selectedServiceIndex >= maxVisible/2 {
-		start = m.selectedServiceIndex - maxVisible/2
+	if idx >= maxVisible/2 {
+		start = idx - maxVisible/2
 	}
 	if start+maxVisible > len(dockerServices) {
 		start = len(dockerServices) - maxVisible
@@ -52,64 +161,57 @@ func DockerPanelView(m RootModel) string {
 		end = len(dockerServices)
 	}
 
-	// Render up-scroll indicator
 	if start > 0 {
-		sidebarLines = append(sidebarLines, lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("  ▲ ..."))
+		sidebarLines = append(sidebarLines, m.theme.MutedText.Render("  ▲ ..."))
 	} else {
 		sidebarLines = append(sidebarLines, "")
 	}
 
-	for idx := start; idx < end; idx++ {
-		ref := dockerServices[idx]
+	for i := start; i < end; i++ {
+		ref := dockerServices[i]
 		status := m.findService(ref.Name)
 		runningState := "down"
+		stateStyle := m.theme.StatusMuted
 		if status != nil && status.Running {
 			runningState = "up"
+			stateStyle = m.theme.StatusSuccess
 		} else if status != nil && status.Status == "not installed" {
 			runningState = "uninstalled"
+			stateStyle = m.theme.StatusWarning
 		}
 
-		// Color state indicator
-		stateStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-		if runningState == "up" {
-			stateStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
-		} else if runningState == "uninstalled" {
-			stateStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
-		}
-
-		line := fmt.Sprintf("%-10s [%s]", ref.Name, stateStyle.Render(runningState))
-
-		if m.focus == focusSidebar && idx == m.selectedServiceIndex {
-			selectedStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("10"))
-			sidebarLines = append(sidebarLines, selectedStyle.Render("> "+line))
+		line := fmt.Sprintf("%-11s [%s]", ref.Name, stateStyle.Render(runningState))
+		if m.focus == focusSidebar && i == idx {
+			sidebarLines = append(sidebarLines, m.theme.SelectedRow.Render("> "+line))
+		} else if i == idx {
+			sidebarLines = append(sidebarLines, m.theme.ActiveRow.Render("* "+line))
 		} else {
 			sidebarLines = append(sidebarLines, "  "+line)
 		}
 	}
 
-	// Render down-scroll indicator
 	if end < len(dockerServices) {
-		sidebarLines = append(sidebarLines, lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("  ▼ ..."))
+		sidebarLines = append(sidebarLines, m.theme.MutedText.Render("  ▼ ..."))
 	} else {
 		sidebarLines = append(sidebarLines, "")
 	}
 
-	// 2. Render Right Detail Panel
-	detailLines := []string{}
 	status := m.findService(selectedRef.Name)
-
-	var statusVal, imageVal, netVal, portsVal, pathVal, updateVal string
-	statusVal = "not installed"
-	imageVal = "-"
-	netVal = "-"
-	portsVal = "-"
-	pathVal = "-"
-	updateVal = "-"
+	statusVal := "not installed"
+	imageVal := "-"
+	netVal := "-"
+	portsVal := "-"
+	pathVal := "-"
+	updateVal := "-"
 
 	if m.config != nil {
-		imageVal = m.config.GetString(selectedRef.Name + ".image")
+		if img := m.config.GetString(selectedRef.Name + ".image"); img != "" {
+			imageVal = img
+		}
 		netVal = dockercli.ResolveNetworkName(m.config)
-		pathVal = fmt.Sprintf("%s/%s", m.config.GetString("docker.data_root"), selectedRef.Name)
+		if root := m.config.GetString("docker.data_root"); root != "" {
+			pathVal = fmt.Sprintf("%s/%s", root, selectedRef.Name)
+		}
 	}
 
 	if status != nil {
@@ -123,25 +225,24 @@ func DockerPanelView(m RootModel) string {
 		if status.DataPath != "" {
 			pathVal = status.DataPath
 		}
-		if img, ok := status.Details["image"]; ok {
+		if img, ok := status.Details["image"]; ok && img != "" {
 			imageVal = img
 		}
 		updateVal = status.UpdatedAt.Format("15:04:05")
 	}
 
-	detailLines = append(detailLines,
-		lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14")).Render(strings.ToUpper(selectedRef.Name)+" SERVICE DETAILS"),
-		lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("--------------------------------------"),
-		fmt.Sprintf("Status:       %s", formatStatus(statusVal)),
+	detailLines := []string{
+		m.theme.PanelTitle.Render(strings.ToUpper(selectedRef.Name) + " SERVICE DETAILS"),
+		m.theme.Divider.Render(strings.Repeat("-", clampInt(detailW-6, 20, 48))),
+		fmt.Sprintf("Status:       %s", m.theme.RenderStatusBadge(statusVal)),
 		fmt.Sprintf("Image Tag:    %s", imageVal),
 		fmt.Sprintf("Network:      %s", netVal),
 		fmt.Sprintf("Ports:        %s", portsVal),
 		fmt.Sprintf("Data Path:    %s", pathVal),
 		fmt.Sprintf("Last Update:  %s", updateVal),
 		"",
-	)
+	}
 
-	// Available contextual Actions
 	dummyStatus := driver.ServiceStatus{Name: selectedRef.Name, Status: statusVal}
 	if status != nil {
 		dummyStatus = *status
@@ -150,66 +251,47 @@ func DockerPanelView(m RootModel) string {
 
 	actionHints := []string{"Available Commands:"}
 	for _, act := range actions {
-		key := ""
+		keyStr := ""
 		switch act.ID {
 		case ActionStart:
-			key = "s"
+			keyStr = "s"
 		case ActionStop:
-			key = "x"
+			keyStr = "x"
 		case ActionRestart:
-			key = "r"
+			keyStr = "r"
 		case ActionUpgrade:
-			key = "u"
+			keyStr = "u"
 		case ActionInstall:
-			key = "i"
+			keyStr = "i"
 		case ActionUninstall:
-			key = "d"
+			keyStr = "d"
 		case ActionLogs:
-			key = "l"
+			keyStr = "l"
 		}
-		if key != "" {
-			actionHints = append(actionHints, fmt.Sprintf("  [%s] %s", lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("10")).Render(key), act.Label))
+		if keyStr != "" {
+			actionHints = append(actionHints, fmt.Sprintf("  [%s] %s", m.theme.HintKey.Render(keyStr), act.Label))
 		}
 	}
 	if selectedRef.Name == "rocketmq" && statusVal != "not installed" {
-		actionHints = append(actionHints, fmt.Sprintf("  [%s] Version Query", lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("10")).Render("v")))
-		actionHints = append(actionHints, fmt.Sprintf("  [%s] DLQ Stats", lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("10")).Render("q")))
+		actionHints = append(actionHints, fmt.Sprintf("  [%s] Version Query", m.theme.HintKey.Render("v")))
+		actionHints = append(actionHints, fmt.Sprintf("  [%s] DLQ Stats", m.theme.HintKey.Render("q")))
 	}
 	if len(actions) == 0 {
-		actionHints = append(actionHints, "  (No actions available in current state)")
+		actionHints = append(actionHints, m.theme.MutedText.Render("  (No actions available in current state)"))
 	}
 
 	detailLines = append(detailLines, actionHints...)
 
-	// Joint Layout using columns
-	sidebarBox := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("240")).
-		Padding(1, 2).
-		Width(32).
-		Height(19).
-		Render(strings.Join(sidebarLines, "\n"))
+	sidebarBorder := m.theme.UnfocusedBorder
+	detailBorder := m.theme.UnfocusedBorder
+	if m.focus == focusSidebar {
+		sidebarBorder = m.theme.FocusedBorder
+	} else if m.focus == focusDetail {
+		detailBorder = m.theme.FocusedBorder
+	}
 
-	detailBox := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("240")).
-		Padding(1, 2).
-		Width(48).
-		Height(19).
-		Render(strings.Join(detailLines, "\n"))
+	sidebarBox := sidebarBorder.Width(sidebarW).Height(paneH).Render(strings.Join(sidebarLines, "\n"))
+	detailBox := detailBorder.Width(detailW).Height(paneH).Render(strings.Join(detailLines, "\n"))
 
 	return lipgloss.JoinHorizontal(lipgloss.Top, sidebarBox, "  ", detailBox)
-}
-
-func formatStatus(s string) string {
-	if s == "running" || s == "healthy" {
-		return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("10")).Render(s)
-	}
-	if s == "stopped" || s == "exited" {
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render(s)
-	}
-	if s == "not installed" {
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Render(s)
-	}
-	return lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Render(s)
 }
