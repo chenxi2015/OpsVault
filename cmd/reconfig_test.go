@@ -1,0 +1,63 @@
+package cmd
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+)
+
+func TestReconfigCommandDryRunAndMerge(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfgPath := filepath.Join(tmpDir, "default.yaml")
+	bakDir := filepath.Join(tmpDir, "bak")
+
+	initial := `mysql:
+  image: mysql:8.0
+  port: 3308
+  root_password: "KeepMe123!"
+`
+	if err := os.WriteFile(cfgPath, []byte(initial), 0o644); err != nil {
+		t.Fatalf("write initial config: %v", err)
+	}
+
+	v := viper.New()
+	cmd := newReconfigCommand(v)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"--config-path", cfgPath, "--backup-dir", bakDir, "--dry-run"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("reconfig dry-run failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "Dry-Run Preview") {
+		t.Errorf("expected dry-run preview in output, got:\n%s", out.String())
+	}
+
+	// Execute real merge
+	out.Reset()
+	cmd2 := newReconfigCommand(v)
+	cmd2.SetOut(&out)
+	cmd2.SetErr(&out)
+	cmd2.SetArgs([]string{"--config-path", cfgPath, "--backup-dir", bakDir})
+	if err := cmd2.Execute(); err != nil {
+		t.Fatalf("reconfig execute failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "Backup:") || !strings.Contains(out.String(), "preserved") {
+		t.Errorf("expected backup and preserved summary in output, got:\n%s", out.String())
+	}
+
+	updated, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read updated config: %v", err)
+	}
+	if !strings.Contains(string(updated), "KeepMe123!") {
+		t.Errorf("expected existing password to be preserved")
+	}
+	if !strings.Contains(string(updated), "qdrant:") {
+		t.Errorf("expected missing middleware section qdrant to be added")
+	}
+}

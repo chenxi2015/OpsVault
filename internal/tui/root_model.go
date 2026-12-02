@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -525,15 +524,7 @@ func (m *RootModel) handleInputSubmit() (tea.Model, tea.Cmd) {
 	if strings.HasPrefix(state, "config|") {
 		configKey := strings.TrimPrefix(state, "config|")
 		if m.config != nil {
-			if strings.Contains(configKey, "port") || strings.HasSuffix(configKey, "_workers") || configKey == "gitlab.puma_workers" {
-				if intVal, err := strconv.Atoi(val); err == nil {
-					m.config.Set(configKey, intVal)
-				} else {
-					m.config.Set(configKey, val)
-				}
-			} else {
-				m.config.Set(configKey, val)
-			}
+			setTypedConfigValue(m.config, configKey, val)
 		}
 		m.syncSubModels()
 		return m, nil
@@ -654,10 +645,7 @@ func (m *RootModel) handleConfigShortcuts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.focus == focusDetail {
 			if configKey, ok := m.configPanel.SelectedKey(); ok {
-				curVal := ""
-				if m.config != nil {
-					curVal = m.config.GetString(configKey)
-				}
+				curVal := formatConfigValue(m.config, configKey)
 				cmd := m.modal.OpenInput(
 					"config|"+configKey,
 					fmt.Sprintf("Enter new value for %s:", configKey),

@@ -109,6 +109,7 @@ func init() {
 	rootCmd.AddCommand(newTUICommand())
 	rootCmd.AddCommand(newVersionCommand())
 	rootCmd.AddCommand(newUpgradeCommand(config))
+	rootCmd.AddCommand(newReconfigCommand(config))
 	rootCmd.AddCommand(newDoctorCommand(config, dockerFactory))
 	rootCmd.AddCommand(newInitCommand(config, dockerFactory))
 	rootCmd.AddCommand(nginx.NewCommand(config))

@@ -19,9 +19,10 @@ OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
 ## 当前已完成
 
 - 完整命令树：
-  - `opsvault tui` (全功能终端交互控制台)
-  - `opsvault init` (一键导出默认配置文件与交互式服务选择安装)
-  - `opsvault upgrade` (在线检测新版本与原地原子自升级)
+  - `opsvault tui` (全功能终端交互控制台，支持动态配置同步编辑)
+  - `opsvault init` (一键导出默认配置文件与动态服务选择安装)
+  - `opsvault reconfig` (无损配置同步与重整，自动备份并保留已有账号密码)
+  - `opsvault upgrade` (在线检测新版本、原地原子自升级与配置自动增量合并)
   - `opsvault version` (查看当前版本、平台架构与 Go 运行时信息)
   - `opsvault doctor` (系统与运行环境体检诊断)
   - `opsvault nginx ...` (Nginx 二进制编译与 vhost/SSL 管理)
@@ -102,26 +103,38 @@ opsvault version
 # 仅检查是否有新版本发布（输出 Release Notes，不替换二进制）
 opsvault upgrade --check
 
-# 一键升级至最新稳定版（内置国内镜像加速与 SHA256 校验，保留全部已有 YAML 配置）
+# 一键升级至最新稳定版（内置国内镜像加速与 SHA256 校验，自动备份并增量合并新增配置项，保留全部已有账号密码）
 opsvault upgrade
 
 # 升级或回滚至指定版本 Tag
 opsvault upgrade --tag v0.1.0
+
+# 仅强制重新下载并替换二进制文件（--force 不会覆盖你的配置文件）
+opsvault upgrade --force
 ```
 
-## 配置文件与初始化 (`opsvault init`)
+> [!TIP]
+> `opsvault upgrade` 在替换新二进制后，若检测到本地已存在 `default.yaml`，会自动调用新二进制的 `opsvault reconfig`：先备份原配置，再保留所有已配置的账号密码、端口及自定义参数，仅将新版本新增的中间件配置项增量追加写入。
 
-OpsVault 二进制文件内部已通过 Go `embed` 内嵌完整的 `default.yaml` 与 `ansible.yaml` 配置模板。即使仅下载了单个二进制文件，也可以随时一键导出完整带注释的配置文件：
+## 配置文件初始化与无损同步 (`opsvault init` / `opsvault reconfig`)
+
+OpsVault 二进制文件内部已通过 Go `embed` 内嵌完整的 `default.yaml` 与 `ansible.yaml` 配置模板。即使仅下载了单个二进制文件，也可以随时一键导出或无损升级配置文件：
 
 ```bash
 # 仅初始化生成 default.yaml 与 ansible.yaml 配置文件（默认已存在时不覆盖，保护用户配置）
 opsvault init --config-only
 
-# 指定输出目录或强制重置为默认配置模板（--force / -f）
+# 指定输出目录或强制重置为默认配置模板（--force 覆盖前同样会自动生成时间戳备份）
 opsvault init --config-only --config-dir /data/opsvault/configs --force
 
-# 启动交互式 TUI 向导勾选并安装中间件（若本地尚无配置文件会自动先释放默认 YAML）
+# 启动交互式 TUI 向导勾选并安装中间件（服务列表与已注册驱动及配置文件动态保持一致）
 opsvault init
+
+# 无损重整配置：先自动备份原 default.yaml，保留全部已有账号密码与注释，仅追加新版缺失字段
+opsvault reconfig
+
+# 预览将新增哪些配置字段（不写盘、不创建备份）
+opsvault reconfig --dry-run
 ```
 
 配置文件默认搜索路径优先级：
@@ -519,7 +532,8 @@ Ansible 命令组支持多环境配置，通过 `-e` 或 `--env` 参数指定环
 
 ### 全局导航
 
-- 按 **`h` / `l`** 或 **`←` / `→`** 键可在顶部的 `Dashboard`、`Nginx`、`Docker`、`Config` 面板页签之间切换。
+- 按 **`h` / `l`** 或 **`←` / `→`** 键可在顶部的 `Dashboard`、`Nginx`、`Docker`、`Doctor`、`Config` 面板页签之间切换。
+- 在 `5:Config` 面板中，左侧分类与右侧参数**动态映射自 Viper 加载的 YAML 配置**（新增任何中间件均自动出现），支持标量、布尔、`[]string` 列表的交互式编辑与保存。
 - 在 `Dashboard` 面板的高亮行按下 **`Enter`** 可以直接跳转到对应的子管理面板。
 - 按 **`q`** 或 **`Ctrl+C`** 退出控制台。
 

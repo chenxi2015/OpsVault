@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 
@@ -45,12 +47,25 @@ func newUpgradeCommand(cfg *viper.Viper) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Self-upgrade OpsVault to the latest or a specific release version",
-		Example: `  # Upgrade to the latest stable version
+		Short: "Self-upgrade OpsVault and safely reconcile existing configuration files",
+		Long: `Self-upgrade the OpsVault binary to the latest or a specific release version.
+
+After replacing the binary, OpsVault automatically invokes the new binary's 'reconfig'
+command if an existing default.yaml is detected:
+  1. Creates a timestamped backup of your current default.yaml first.
+  2. Preserves all existing settings (passwords, ports, custom paths, image tags).
+  3. Appends only newly introduced middleware sections and fields.
+
+Note: --force (-f) only forces re-downloading and replacing the binary itself; it never
+overwrites your configuration passwords or custom parameters.`,
+		Example: `  # Upgrade to the latest stable version and auto-sync new config fields
   opsvault upgrade
 
   # Upgrade or rollback to a specific version
   opsvault upgrade --tag v1.0.0
+
+  # Force reinstall binary even if already on the target version
+  opsvault upgrade --force
 
   # Only check if a newer version is available
   opsvault upgrade --check`,
@@ -110,14 +125,58 @@ func newUpgradeCommand(cfg *viper.Viper) *cobra.Command {
 					res.ExecutablePath,
 				))
 			cmd.Println("\n" + summary)
+
+			runPostUpgradeReconfig(cmd, cfg, res.ExecutablePath)
 			return nil
 		},
 	}
 
 	cmd.Flags().StringVar(&tag, "tag", "", "Target version tag to install (e.g. v1.0.0, defaults to latest)")
 	cmd.Flags().BoolVar(&checkOnly, "check", false, "Only check for updates without downloading or replacing binary")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force reinstall even if already on the target version")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force reinstall binary even if already on the target version (never overwrites configs)")
 
 	return cmd
+}
+
+// runPostUpgradeReconfig invokes the newly installed binary's reconfig command so that
+// new default.example.yaml fields are merged while existing passwords/settings are backed up and preserved.
+func runPostUpgradeReconfig(cmd *cobra.Command, cfg *viper.Viper, executablePath string) {
+	targetCfg := resolveReconfigTargetPath(cfg, "")
+	if _, err := os.Stat(targetCfg); err != nil {
+		cmd.Printf("\n%s No existing config at %s; run %s or %s when ready.\n",
+			infoStyle.Render("ℹ"),
+			targetCfg,
+			successStyle.Render("opsvault init --config-only"),
+			successStyle.Render("opsvault reconfig"),
+		)
+		return
+	}
+
+	bakDir := resolveReconfigBackupDir(cfg, targetCfg, "")
+	cmd.Printf("\n%s Syncing configuration schema with the new version (existing passwords will be backed up and preserved)...\n",
+		infoStyle.Render("->"),
+	)
+
+	reconfigCmd := exec.Command(executablePath, "reconfig", "--config-path", targetCfg, "--backup-dir", bakDir)
+	out, err := reconfigCmd.CombinedOutput()
+	if err != nil {
+		cmd.Printf("%s Auto config reconciliation failed: %v\n", warnStyle.Render("⚠"), err)
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			cmd.Println(msg)
+		}
+		cmd.Printf("Please run %s manually to merge new config fields safely.\n",
+			successStyle.Render("opsvault reconfig"),
+		)
+		return
+	}
+
+	if msg := strings.TrimSpace(string(out)); msg != "" {
+		cmd.Println(msg)
+	}
+	cmd.Printf("%s You can preview or re-sync config anytime via %s or %s.\n",
+		infoStyle.Render("ℹ"),
+		successStyle.Render("opsvault reconfig --dry-run"),
+		successStyle.Render("opsvault reconfig"),
+	)
 }
 

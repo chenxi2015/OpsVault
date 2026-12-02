@@ -7,11 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	"OpsVault/internal/tui"
+
+	"github.com/docker/docker/client"
 	"github.com/spf13/viper"
 )
 
 func TestNewInitModelIncludesJenkinsAndGitLab(t *testing.T) {
-	m := newInitModel()
+	provider := tui.NewRuntimeStatusProvider(viper.New(), func() (*client.Client, error) { return nil, nil })
+	m := newInitModel(provider.Services())
 	if m == nil {
 		t.Fatal("expected non-nil initModel")
 	}
@@ -91,4 +95,30 @@ func TestInitCommandConfigOnlyGeneratesAndRespectsForce(t *testing.T) {
 		t.Errorf("expected --force to overwrite default.yaml with template")
 	}
 }
+
+func TestInitModelDynamicServices(t *testing.T) {
+	provider := tui.NewRuntimeStatusProvider(viper.New(), func() (*client.Client, error) { return nil, nil })
+	services := provider.Services()
+	m := newInitModel(services)
+
+	if len(m.items) != len(services) {
+		t.Fatalf("expected %d init items, got %d", len(services), len(m.items))
+	}
+
+	selected := make(map[string]bool)
+	for _, item := range m.items {
+		selected[item.name] = item.selected
+	}
+	for _, mustDefault := range []string{"nginx", "mysql", "redis"} {
+		if !selected[mustDefault] {
+			t.Errorf("expected %s to be selected by default", mustDefault)
+		}
+	}
+	for _, extra := range []string{"qdrant", "milvus", "ollama"} {
+		if _, exists := selected[extra]; !exists {
+			t.Errorf("expected %s to be dynamically included in init menu", extra)
+		}
+	}
+}
+
 

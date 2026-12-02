@@ -65,25 +65,22 @@ type initModel struct {
 	quitted bool
 }
 
-func newInitModel() *initModel {
+func newInitModel(services []tui.ServiceRef) *initModel {
+	defaultSelected := map[string]bool{
+		"nginx": true,
+		"mysql": true,
+		"redis": true,
+	}
+
+	items := make([]initItem, 0, len(services))
+	for _, svc := range services {
+		items = append(items, initItem{
+			name:     svc.Name,
+			selected: defaultSelected[svc.Name],
+		})
+	}
 	return &initModel{
-		items: []initItem{
-			{name: "nginx", selected: true},
-			{name: "mysql", selected: true},
-			{name: "redis", selected: true},
-			{name: "rocketmq", selected: false},
-			{name: "rabbitmq", selected: false},
-			{name: "kafka", selected: false},
-			{name: "postgres", selected: false},
-			{name: "elk", selected: false},
-			{name: "jenkins", selected: false},
-			{name: "gitlab", selected: false},
-			{name: "minio", selected: false},
-			{name: "nacos", selected: false},
-			{name: "prometheus", selected: false},
-			{name: "grafana", selected: false},
-			{name: "node-exporter", selected: false},
-		},
+		items: items,
 	}
 }
 
@@ -246,7 +243,7 @@ func newInitCommand(cfg *viper.Viper, dockerFactory func() (*client.Client, erro
 					}
 				}
 			} else {
-				m := newInitModel()
+				m := newInitModel(services)
 				p := tea.NewProgram(m)
 				if _, err := p.Run(); err != nil {
 					return err

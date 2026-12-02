@@ -374,4 +374,49 @@ func TestRootModelWindowResizeDoesNotPanic(t *testing.T) {
 	}
 }
 
+func TestDynamicConfigCategoriesAndTypedValues(t *testing.T) {
+	v := viper.New()
+	v.Set("system.root_dir", "/data/opsvault")
+	v.Set("mode", "docker")
+	v.Set("qdrant.image", "qdrant/qdrant:v1.13.0")
+	v.Set("qdrant.port", 6333)
+	v.Set("clickhouse.image", "clickhouse/clickhouse-server:latest")
+	v.Set("nacos.auth_enable", true)
+	v.Set("docker.registry_mirrors", []string{"https://a.example", "https://b.example"})
+
+	cats := BuildConfigCategories(v)
+	if len(cats) == 0 || cats[0].Name != "System Settings" {
+		t.Fatalf("expected System Settings first, got %+v", cats)
+	}
+
+	foundQdrant, foundClickhouse := false, false
+	for _, cat := range cats {
+		if cat.Name == "Qdrant" {
+			foundQdrant = true
+		}
+		if cat.Name == "Clickhouse" {
+			foundClickhouse = true
+		}
+	}
+	if !foundQdrant || !foundClickhouse {
+		t.Fatalf("expected dynamic categories Qdrant and Clickhouse, got %+v", cats)
+	}
+
+	if got := formatConfigValue(v, "docker.registry_mirrors"); got != "https://a.example, https://b.example" {
+		t.Errorf("unexpected slice format: %q", got)
+	}
+
+	setTypedConfigValue(v, "nacos.auth_enable", "false")
+	if v.GetBool("nacos.auth_enable") {
+		t.Errorf("expected nacos.auth_enable to be updated to false")
+	}
+
+	setTypedConfigValue(v, "docker.registry_mirrors", "https://c.example, https://d.example")
+	mirrors := v.GetStringSlice("docker.registry_mirrors")
+	if len(mirrors) != 2 || mirrors[0] != "https://c.example" || mirrors[1] != "https://d.example" {
+		t.Errorf("expected updated string slice, got %v", mirrors)
+	}
+}
+
+
 

@@ -37,6 +37,9 @@ func (p RuntimeStatusProvider) Services() []ServiceRef {
 		{Name: "prometheus", Driver: dockdrv.NewPrometheusDriver(dockdrv.WrapClient(cli), p.config)},
 		{Name: "grafana", Driver: dockdrv.NewGrafanaDriver(dockdrv.WrapClient(cli), p.config, "")},
 		{Name: "node-exporter", Driver: dockdrv.NewNodeExporterDriver(dockdrv.WrapClient(cli), p.config)},
+		{Name: "qdrant", Driver: dockdrv.NewQdrantDriver(dockdrv.WrapClient(cli), p.config, "")},
+		{Name: "milvus", Driver: dockdrv.NewMilvusDriver(dockdrv.WrapClient(cli), p.config)},
+		{Name: "ollama", Driver: dockdrv.NewOllamaDriver(dockdrv.WrapClient(cli), p.config)},
 	}
 }
 

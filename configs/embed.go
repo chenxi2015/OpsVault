@@ -45,13 +45,18 @@ func WriteTemplates(targetDir string, overwrite bool) ([]InitResult, error) {
 	results := make([]InitResult, 0, len(items))
 	for _, item := range items {
 		dst := filepath.Join(targetDir, item.name)
+		existingData, statErr := os.ReadFile(dst)
 		if !overwrite {
-			if _, err := os.Stat(dst); err == nil {
+			if statErr == nil {
 				results = append(results, InitResult{
 					Path:    dst,
 					Skipped: true,
 				})
 				continue
+			}
+		} else if statErr == nil {
+			if _, err := backupConfigFile(dst, targetDir, existingData); err != nil {
+				return nil, err
 			}
 		}
 

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -288,13 +290,158 @@ func (m *ConfigModel) SetConfig(cfg *viper.Viper) {
 	m.config = cfg
 }
 
+func (m ConfigModel) categories() []ConfigCategory {
+	return BuildConfigCategories(m.config)
+}
+
+var categoryDisplayNames = map[string]string{
+	"docker":        "Docker Global",
+	"nginx":         "Nginx",
+	"mysql":         "MySQL",
+	"redis":         "Redis",
+	"rocketmq":      "RocketMQ",
+	"rabbitmq":      "RabbitMQ",
+	"kafka":         "Kafka",
+	"postgres":      "PostgreSQL",
+	"minio":         "MinIO",
+	"nacos":         "Nacos",
+	"elk":           "ELK Stack",
+	"jenkins":       "Jenkins",
+	"gitlab":        "GitLab",
+	"prometheus":    "Prometheus",
+	"grafana":       "Grafana",
+	"node_exporter": "Node Exporter",
+	"k8s":           "Kubernetes (K8s)",
+	"qdrant":        "Qdrant",
+	"milvus":        "Milvus",
+	"ollama":        "Ollama",
+}
+
+var categoryPriority = map[string]int{
+	"__system__":    0,
+	"docker":        1,
+	"nginx":         2,
+	"mysql":         3,
+	"redis":         4,
+	"rocketmq":      5,
+	"rabbitmq":      6,
+	"kafka":         7,
+	"postgres":      8,
+	"minio":         9,
+	"nacos":         10,
+	"elk":           11,
+	"jenkins":       12,
+	"gitlab":        13,
+	"prometheus":    14,
+	"grafana":       15,
+	"node_exporter": 16,
+	"k8s":           17,
+}
+
+func categoryDisplayName(topKey string) string {
+	if topKey == "__system__" {
+		return "System Settings"
+	}
+	if name, ok := categoryDisplayNames[topKey]; ok {
+		return name
+	}
+	parts := strings.Split(topKey, "_")
+	for i, p := range parts {
+		if p != "" {
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func isSystemTopKey(topKey string) bool {
+	return topKey == "system" || topKey == "log" || topKey == "backup"
+}
+
+// BuildConfigCategories dynamically constructs configuration categories from viper keys.
+// Falls back to static ConfigCategories when cfg is nil or has no keys.
+func BuildConfigCategories(cfg *viper.Viper) []ConfigCategory {
+	if cfg == nil {
+		return ConfigCategories
+	}
+	allKeys := cfg.AllKeys()
+	if len(allKeys) == 0 {
+		return ConfigCategories
+	}
+
+	grouped := make(map[string][]string)
+	for _, k := range allKeys {
+		// Skip internal/private keys not meant for default.yaml config UI
+		if strings.HasPrefix(k, "ansible.") {
+			continue
+		}
+		topKey := "__system__"
+		if idx := strings.IndexByte(k, '.'); idx > 0 {
+			prefix := k[:idx]
+			if !isSystemTopKey(prefix) {
+				topKey = prefix
+			}
+		}
+		grouped[topKey] = append(grouped[topKey], k)
+	}
+
+	if len(grouped) == 0 {
+		return ConfigCategories
+	}
+
+	topKeys := make([]string, 0, len(grouped))
+	for tk := range grouped {
+		sort.Strings(grouped[tk])
+		topKeys = append(topKeys, tk)
+	}
+
+	sort.Slice(topKeys, func(i, j int) bool {
+		pi, oki := categoryPriority[topKeys[i]]
+		pj, okj := categoryPriority[topKeys[j]]
+		if oki && okj {
+			return pi < pj
+		}
+		if oki != okj {
+			return oki
+		}
+		return topKeys[i] < topKeys[j]
+	})
+
+	cats := make([]ConfigCategory, 0, len(topKeys))
+	for _, tk := range topKeys {
+		cats = append(cats, ConfigCategory{
+			Name: categoryDisplayName(tk),
+			Keys: grouped[tk],
+		})
+	}
+	return cats
+}
+
+// formatConfigValue formats scalar and slice viper values for display and editing.
+func formatConfigValue(cfg *viper.Viper, key string) string {
+	if cfg == nil {
+		return ""
+	}
+	raw := cfg.Get(key)
+	if raw == nil {
+		return ""
+	}
+	switch raw.(type) {
+	case []string, []interface{}:
+		return strings.Join(cfg.GetStringSlice(key), ", ")
+	default:
+		return cfg.GetString(key)
+	}
+}
+
 // SetSelectedCategory sets the active configuration category index.
 func (m *ConfigModel) SetSelectedCategory(idx int) {
-	if len(ConfigCategories) == 0 {
+	cats := m.categories()
+	if len(cats) == 0 {
 		m.selectedCategory = 0
 		return
 	}
-	m.selectedCategory = clampInt(idx, 0, len(ConfigCategories)-1)
+	m.selectedCategory = clampInt(idx, 0, len(cats)-1)
 	m.selectedItem = 0
 }
 
@@ -305,7 +452,12 @@ func (m ConfigModel) SelectedCategory() int {
 
 // SetSelectedItem sets the active configuration key index within the category.
 func (m *ConfigModel) SetSelectedItem(idx int) {
-	cat := ConfigCategories[clampInt(m.selectedCategory, 0, len(ConfigCategories)-1)]
+	cats := m.categories()
+	if len(cats) == 0 {
+		m.selectedItem = 0
+		return
+	}
+	cat := cats[clampInt(m.selectedCategory, 0, len(cats)-1)]
 	if len(cat.Keys) == 0 {
 		m.selectedItem = 0
 		return
@@ -320,8 +472,12 @@ func (m ConfigModel) SelectedItem() int {
 
 // MoveSelection moves category or item selection by dir (+1 or -1).
 func (m *ConfigModel) MoveSelection(dir int) {
+	cats := m.categories()
+	if len(cats) == 0 {
+		return
+	}
 	if m.focus == focusSidebar {
-		listLen := len(ConfigCategories)
+		listLen := len(cats)
 		m.selectedCategory += dir
 		if m.selectedCategory < 0 {
 			m.selectedCategory = listLen - 1
@@ -332,7 +488,7 @@ func (m *ConfigModel) MoveSelection(dir int) {
 		return
 	}
 	if m.focus == focusDetail {
-		cat := ConfigCategories[m.selectedCategory]
+		cat := cats[clampInt(m.selectedCategory, 0, len(cats)-1)]
 		listLen := len(cat.Keys)
 		if listLen == 0 {
 			return
@@ -348,7 +504,11 @@ func (m *ConfigModel) MoveSelection(dir int) {
 
 // SelectedKey returns the currently selected configuration key path.
 func (m ConfigModel) SelectedKey() (string, bool) {
-	cat := ConfigCategories[clampInt(m.selectedCategory, 0, len(ConfigCategories)-1)]
+	cats := m.categories()
+	if len(cats) == 0 {
+		return "", false
+	}
+	cat := cats[clampInt(m.selectedCategory, 0, len(cats)-1)]
 	if m.selectedItem < 0 || m.selectedItem >= len(cat.Keys) {
 		return "", false
 	}
@@ -357,6 +517,7 @@ func (m ConfigModel) SelectedKey() (string, bool) {
 
 // View renders the configuration categories sidebar and parameter details.
 func (m ConfigModel) View() string {
+	cats := m.categories()
 	sidebarW, detailW := splitPaneWidths(m.width)
 	paneH := clampInt(m.height-4, 16, 26)
 
@@ -366,11 +527,12 @@ func (m ConfigModel) View() string {
 		"",
 	}
 
-	maxCatVisible := clampInt(paneH-6, 8, len(ConfigCategories))
-	catStart, catEnd := visibleWindow(m.selectedCategory, len(ConfigCategories), maxCatVisible)
+	selCatIdx := clampInt(m.selectedCategory, 0, len(cats)-1)
+	maxCatVisible := clampInt(paneH-6, 8, len(cats))
+	catStart, catEnd := visibleWindow(selCatIdx, len(cats), maxCatVisible)
 	for idx := catStart; idx < catEnd; idx++ {
-		cat := ConfigCategories[idx]
-		if idx == m.selectedCategory {
+		cat := cats[idx]
+		if idx == selCatIdx {
 			if m.focus == focusSidebar {
 				sidebarLines = append(sidebarLines, m.theme.SelectedRow.Render("> "+cat.Name))
 			} else {
@@ -381,28 +543,37 @@ func (m ConfigModel) View() string {
 		}
 	}
 
-	selectedCat := ConfigCategories[clampInt(m.selectedCategory, 0, len(ConfigCategories)-1)]
+	selectedCat := cats[selCatIdx]
 	detailLines := []string{
 		m.theme.PanelTitle.Render(strings.ToUpper(selectedCat.Name) + " CONFIGURATIONS"),
 		m.theme.Divider.Render(strings.Repeat("-", clampInt(detailW-6, 20, 52))),
 		"",
 	}
 
-	for idx, key := range selectedCat.Keys {
-		val := ""
-		if m.config != nil {
-			val = m.config.GetString(key)
+	if len(selectedCat.Keys) > 0 {
+		maxItemVisible := paneH - 8
+		if maxItemVisible < 1 {
+			maxItemVisible = 1
 		}
+		if maxItemVisible > len(selectedCat.Keys) {
+			maxItemVisible = len(selectedCat.Keys)
+		}
+		selItemIdx := clampInt(m.selectedItem, 0, len(selectedCat.Keys)-1)
+		itemStart, itemEnd := visibleWindow(selItemIdx, len(selectedCat.Keys), maxItemVisible)
+		for idx := itemStart; idx < itemEnd; idx++ {
+			key := selectedCat.Keys[idx]
+			val := formatConfigValue(m.config, key)
 
-		line := fmt.Sprintf("%-28s : %s", key, val)
-		if idx == m.selectedItem {
-			if m.focus == focusDetail {
-				detailLines = append(detailLines, m.theme.SelectedRow.Render("> "+line))
+			line := fmt.Sprintf("%-28s : %s", key, val)
+			if idx == selItemIdx {
+				if m.focus == focusDetail {
+					detailLines = append(detailLines, m.theme.SelectedRow.Render("> "+line))
+				} else {
+					detailLines = append(detailLines, m.theme.HintKey.Render("  "+line))
+				}
 			} else {
-				detailLines = append(detailLines, m.theme.HintKey.Render("  "+line))
+				detailLines = append(detailLines, "  "+line)
 			}
-		} else {
-			detailLines = append(detailLines, "  "+line)
 		}
 	}
 
@@ -430,6 +601,44 @@ func (m ConfigModel) View() string {
 	detailBox := detailBorder.Width(detailW).Height(paneH).Render(strings.Join(detailLines, "\n"))
 
 	return lipgloss.JoinHorizontal(lipgloss.Top, sidebarBox, "  ", detailBox)
+}
+
+// setTypedConfigValue writes a string input back to viper while preserving existing scalar/slice types.
+func setTypedConfigValue(cfg *viper.Viper, key, val string) {
+	if cfg == nil {
+		return
+	}
+	existing := cfg.Get(key)
+	switch existing.(type) {
+	case bool:
+		if b, err := strconv.ParseBool(strings.TrimSpace(val)); err == nil {
+			cfg.Set(key, b)
+			return
+		}
+	case int, int64, uint, uint64:
+		if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+			cfg.Set(key, n)
+			return
+		}
+	case []string, []interface{}:
+		rawParts := strings.Split(val, ",")
+		items := make([]string, 0, len(rawParts))
+		for _, p := range rawParts {
+			if trimmed := strings.TrimSpace(p); trimmed != "" {
+				items = append(items, trimmed)
+			}
+		}
+		cfg.Set(key, items)
+		return
+	}
+
+	if strings.Contains(key, "port") || strings.HasSuffix(key, "_workers") || key == "gitlab.puma_workers" {
+		if intVal, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+			cfg.Set(key, intVal)
+			return
+		}
+	}
+	cfg.Set(key, val)
 }
 
 // ConfigWizardView renders the config options list with categories on left and params on right.

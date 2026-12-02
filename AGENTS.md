@@ -71,6 +71,9 @@ OpsVault/
 ├── cmd/                    # Cobra命令入口
 │   ├── root.go             # 根命令、viper初始化、docker客户端全局加载、全局flag
 │   ├── tui.go              # 统一TUI总入口：opsvault tui
+│   ├── init.go             # 初始化配置与动态服务选择安装向导
+│   ├── upgrade.go          # 二进制自升级与升级后自动触发 reconfig 无痛合并配置
+│   ├── reconfig.go         # 配置无损增量重整与自动备份命令
 │   ├── common/             # CLI公共工具与通用生命周期命令工厂
 │   │   ├── common.go       # 状态输出与格式化工具
 │   │   └── factory.go      # 通用 Start/Stop/Restart/Status/Uninstall/Log 子命令工厂
@@ -139,7 +142,9 @@ OpsVault/
 │   ├── fileutil/           # 文件/目录权限操作
 │   └── netutil/            # 网络、CIDR校验工具
 ├── configs/
-│   └── default.yaml        # 全局默认配置模板
+│   ├── default.yaml        # 全局默认配置模板
+│   ├── embed.go            # go:embed 内嵌配置模板与覆写前自动备份
+│   └── reconfig.go         # 基于 yaml.v3 AST 的增量合并与自动备份实现
 ├── go.mod
 ├── go.sum
 └── README.md
@@ -381,7 +386,7 @@ log:
 *   **全局仪表盘**：表格展示 Nginx 进程状态、所有 Docker 容器运行状态、端口、磁盘占用。
 *   **Nginx 可视化面板**：可视化增删 vhost、一键申请 SSL、实时滚动日志、证书管理。
 *   **Docker 容器管理面板**：可视化启停 / 升级 / 卸载容器，分页查看容器日志。
-*   **初始化配置向导**：首次运行交互式配置网桥网段、宿主机存储根目录、默认镜像 tag。
+*   **初始化配置向导 / 动态 Config 面板**：`5:Config` 动态映射 Viper 全量配置项并支持类型感知编辑保存；`opsvault init` 动态读取已注册服务列表。
 *   **终端增强**：彩色区分日志级别、Markdown 代码块渲染、加载动画、分页表格、快捷键操作。
 
 ---
