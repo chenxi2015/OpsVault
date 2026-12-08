@@ -49,7 +49,7 @@ func EnsureAnsible(cfg *Config) error {
 
 	// 2. Platform check
 	if runtime.GOOS == "windows" {
-		return fmt.Errorf("ansible control node is not supported natively on Windows; please run OpsVault in WSL2 or Linux")
+		return fmt.Errorf("ansible control node is not supported natively on Windows; use 'opsvault cluster' natively on Windows, or run 'opsvault ansible' inside WSL2/Linux")
 	}
 
 	// 3. Check if ansible / ansible-playbook are missing

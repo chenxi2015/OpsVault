@@ -48,13 +48,16 @@ func (c *commandSet) newDoctorCommand() *cobra.Command {
 			var stderrBuf bytes.Buffer
 
 			// Run ansible ad-hoc command silently to gather information
-			_ = exec.RunAnsible(cmd.Context(), group, "shell", inspectionCmd, &stdoutBuf, &stderrBuf)
+			runErr := exec.RunAnsible(cmd.Context(), group, "shell", inspectionCmd, &stdoutBuf, &stderrBuf)
 
 			results := ansible.ParseDoctorOutput(stdoutBuf.String())
 			if len(results) == 0 {
 				fmt.Println("No inspection results returned from remote hosts.")
 				if stderrBuf.Len() > 0 {
 					fmt.Printf("Error logs:\n%s\n", stderrBuf.String())
+				}
+				if runErr != nil {
+					return fmt.Errorf("doctor inspection failed: %w", runErr)
 				}
 				return nil
 			}

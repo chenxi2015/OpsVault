@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	ansiblecmd "OpsVault/cmd/ansible"
+	clustercmd "OpsVault/cmd/cluster"
 	"OpsVault/cmd/elk"
 	"OpsVault/cmd/gitlab"
 	"OpsVault/cmd/grafana"
@@ -130,6 +131,7 @@ func init() {
 	rootCmd.AddCommand(newBakCommand(config))
 	rootCmd.AddCommand(newMigrateCommand(config))
 	rootCmd.AddCommand(ansiblecmd.NewCommand(config))
+	rootCmd.AddCommand(clustercmd.NewCommand(config))
 	rootCmd.AddCommand(k8scmd.NewCommand(config))
 	rootCmd.AddCommand(qdrant.NewCommand(config, dockerFactory))
 	rootCmd.AddCommand(milvus.NewCommand(config, dockerFactory))

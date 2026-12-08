@@ -27,13 +27,16 @@ func (c *commandSet) newPingCommand() *cobra.Command {
 			var stdoutBuf bytes.Buffer
 			var stderrBuf bytes.Buffer
 
-			_ = exec.RunAnsible(cmd.Context(), group, "ping", "", &stdoutBuf, &stderrBuf)
+			runErr := exec.RunAnsible(cmd.Context(), group, "ping", "", &stdoutBuf, &stderrBuf)
 
 			results := ansible.ParsePingOutput(stdoutBuf.String())
 			if len(results) == 0 {
 				fmt.Println("No ping results returned from remote hosts.")
 				if stderrBuf.Len() > 0 {
 					fmt.Printf("Error logs:\n%s\n", stderrBuf.String())
+				}
+				if runErr != nil {
+					return fmt.Errorf("ping command failed: %w", runErr)
 				}
 				return fmt.Errorf("ping command failed")
 			}
