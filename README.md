@@ -30,6 +30,32 @@ OpsVault is an all-in-one operations toolkit tailored for CentOS 7 / CentOS Stre
 - Middleware driver framework powered by the Docker SDK
 - Built-in source-compiled Nginx binary driver
 
+## AI Agent Skills Integration (`opsvault-skill`)
+
+If you use an AI coding assistant that supports the Agent Skills specification (such as Claude Code, Codex, Cursor, Antigravity, etc.), you can install the official [`opsvault-skill`](https://github.com/chenxi2015/opsvault-skill). It enables your AI agent to operate the `opsvault` CLI through natural language for middleware deployment, Nginx vhost/SSL management, Ansible cluster orchestration, and troubleshooting.
+
+### 1. Installation
+
+- **Option 1: Install via `skills` CLI (Recommended)**
+
+  ```bash
+  npx skills add https://github.com/chenxi2015/opsvault-skill
+  ```
+
+- **Option 2: Manual Git Clone**
+
+  ```bash
+  git clone https://github.com/chenxi2015/opsvault-skill.git ~/.agents/skills/opsvault
+  ```
+
+  > [!TIP]
+  > If your AI tool reads skills from a tool-specific directory (e.g., `~/.claude/skills/opsvault` for Claude Code), clone or symlink the repository into that directory.
+
+### 2. Capabilities & Safety Guardrails
+
+- **Natural Language Operations**: Ask the AI agent directly to install, start, stop, or upgrade middleware, configure Nginx `vhost`s and Let's Encrypt SSL certificates, run `opsvault doctor`, execute `ansible` cluster operations, inspect K3s resources, or back up and migrate configurations.
+- **Mandatory Confirmation for Sensitive Actions**: Built-in safety rules require explicit user confirmation before executing destructive or high-impact commands—including `uninstall`, `--purge`, deleting `vhost`s or SSL certificates, production-targeted operations (`-e prod` / `--group all`), and config restore/migration—by first presenting the exact command and blast radius.
+
 ## Current Capabilities
 
 - Complete command tree:
@@ -571,30 +597,4 @@ In the Nginx panel's `VHosts` and `Certificates` modes:
   - **`a`**: Apply for a Let's Encrypt certificate for a domain and enable HTTPS.
   - **`r`**: Renew the SSL certificate for the selected site.
   - **`d`**: Delete the SSL certificate and revert to HTTP.
-
-## AI Agent Skills Integration (`opsvault-skill`)
-
-If you use an AI coding assistant that supports the Agent Skills specification (such as Claude Code, Codex, Cursor, Antigravity, etc.), you can install the official [`opsvault-skill`](https://github.com/chenxi2015/opsvault-skill). It enables your AI agent to operate the `opsvault` CLI through natural language for middleware deployment, Nginx vhost/SSL management, Ansible cluster orchestration, and troubleshooting.
-
-### 1. Installation
-
-- **Option 1: Install via `skills` CLI (Recommended)**
-
-  ```bash
-  npx skills add https://github.com/chenxi2015/opsvault-skill
-  ```
-
-- **Option 2: Manual Git Clone**
-
-  ```bash
-  git clone https://github.com/chenxi2015/opsvault-skill.git ~/.agents/skills/opsvault
-  ```
-
-  > [!TIP]
-  > If your AI tool reads skills from a tool-specific directory (e.g., `~/.claude/skills/opsvault` for Claude Code), clone or symlink the repository into that directory.
-
-### 2. Capabilities & Safety Guardrails
-
-- **Natural Language Operations**: Ask the AI agent directly to install, start, stop, or upgrade middleware, configure Nginx `vhost`s and Let's Encrypt SSL certificates, run `opsvault doctor`, execute `ansible` cluster operations, inspect K3s resources, or back up and migrate configurations.
-- **Mandatory Confirmation for Sensitive Actions**: Built-in safety rules require explicit user confirmation before executing destructive or high-impact commands—including `uninstall`, `--purge`, deleting `vhost`s or SSL certificates, production-targeted operations (`-e prod` / `--group all`), and config restore/migration—by first presenting the exact command and blast radius.
 

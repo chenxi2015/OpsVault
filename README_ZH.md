@@ -30,6 +30,32 @@ OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
 - 基于 Docker SDK 的中间件驱动骨架
 - 内建源码编译的 Nginx 二进制驱动骨架
 
+## AI Agent Skills 集成 (`opsvault-skill`)
+
+如果您正在使用支持 Agent Skills 规范的 AI 编程助手（如 Claude Code、Codex、Cursor、Antigravity 等），可以配置官方配套的 [`opsvault-skill`](https://github.com/chenxi2015/opsvault-skill)，让 AI 直接通过自然语言安全地调用 `opsvault` CLI 进行中间件部署、Nginx 站点/证书管理、Ansible 集群编排与故障排查。
+
+### 1. 安装配置
+
+- **方式一：使用 `skills` CLI 一键安装（推荐）**
+
+  ```bash
+  npx skills add https://github.com/chenxi2015/opsvault-skill
+  ```
+
+- **方式二：手动克隆安装**
+
+  ```bash
+  git clone https://github.com/chenxi2015/opsvault-skill.git ~/.agents/skills/opsvault
+  ```
+
+  > [!TIP]
+  > 若您使用的工具读取特定目录（如 Claude Code 的 `~/.claude/skills/opsvault`），可将仓库克隆或软链到对应的 skills 目录中。
+
+### 2. 核心能力与安全约束
+
+- **自然语言运维**：支持直接用自然语言让 AI 安装/启停/升级各类中间件、配置 Nginx `vhost` 与 Let's Encrypt SSL 证书、执行 `opsvault doctor` 体检、使用 `ansible` 批量操作集群、查看 K3s 资源以及备份迁移配置。
+- **敏感操作二次确认铁律**：Skill 内置安全护栏，涉及 `uninstall`、`--purge`、删除 `vhost` / SSL 证书、生产环境（`-e prod` / `--group all`）变更、配置恢复与迁移等高危操作时，AI 会先列出完整命令与影响范围并等待您明确确认后才会执行。
+
 ## 当前已完成
 
 - 完整命令树：
@@ -575,31 +601,5 @@ Ansible 命令组支持多环境配置，通过 `-e` 或 `--env` 参数指定环
   - **`a`**：输入域名为特定站点申请 Let's Encrypt 证书并绑定启用 HTTPS。
   - **`r`**：为当前选中的站点手动续期 SSL 证书。
   - **`d`**：删除 SSL 证书并恢复 HTTP 状态。
-
-## AI Agent Skills 集成 (`opsvault-skill`)
-
-如果您正在使用支持 Agent Skills 规范的 AI 编程助手（如 Claude Code、Codex、Cursor、Antigravity 等），可以配置官方配套的 [`opsvault-skill`](https://github.com/chenxi2015/opsvault-skill)，让 AI 直接通过自然语言安全地调用 `opsvault` CLI 进行中间件部署、Nginx 站点/证书管理、Ansible 集群编排与故障排查。
-
-### 1. 安装配置
-
-- **方式一：使用 `skills` CLI 一键安装（推荐）**
-
-  ```bash
-  npx skills add https://github.com/chenxi2015/opsvault-skill
-  ```
-
-- **方式二：手动克隆安装**
-
-  ```bash
-  git clone https://github.com/chenxi2015/opsvault-skill.git ~/.agents/skills/opsvault
-  ```
-
-  > [!TIP]
-  > 若您使用的工具读取特定目录（如 Claude Code 的 `~/.claude/skills/opsvault`），可将仓库克隆或软链到对应的 skills 目录中。
-
-### 2. 核心能力与安全约束
-
-- **自然语言运维**：支持直接用自然语言让 AI 安装/启停/升级各类中间件、配置 Nginx `vhost` 与 Let's Encrypt SSL 证书、执行 `opsvault doctor` 体检、使用 `ansible` 批量操作集群、查看 K3s 资源以及备份迁移配置。
-- **敏感操作二次确认铁律**：Skill 内置安全护栏，涉及 `uninstall`、`--purge`、删除 `vhost` / SSL 证书、生产环境（`-e prod` / `--group all`）变更、配置恢复与迁移等高危操作时，AI 会先列出完整命令与影响范围并等待您明确确认后才会执行。
 
 
