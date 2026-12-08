@@ -9,6 +9,20 @@
  ╚═════╝ ╚═╝     ╚══════╝  ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝   
 ```
 
+<p align="center">
+  <a href="https://github.com/chenxi2015/opsvault/releases"><img src="https://img.shields.io/github/v/release/chenxi2015/opsvault?style=flat-square&logo=github" alt="Release"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26.4-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/chenxi2015/opsvault?style=flat-square" alt="License"></a>
+  <a href="https://github.com/chenxi2015/opsvault/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/chenxi2015/opsvault/release.yml?style=flat-square&logo=githubactions&logoColor=white&label=release" alt="Release Workflow"></a>
+  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey?style=flat-square" alt="Platform">
+  <img src="https://img.shields.io/badge/Docker%20%26%20K3s-Supported-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker & K3s">
+  <a href="https://github.com/chenxi2015/opsvault/stargazers"><img src="https://img.shields.io/github/stars/chenxi2015/opsvault?style=flat-square&logo=github" alt="Stars"></a>
+</p>
+
+<p align="center">
+  <strong>简体中文</strong> | <a href="README_EN.md">English</a>
+</p>
+
 OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
 
 - 基于 `cobra` + `viper` 的分层 CLI
