@@ -20,177 +20,177 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> | <a href="README_EN.md">English</a>
+  <strong>English</strong> | <a href="README_ZH.md">简体中文</a>
 </p>
 
-OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
+OpsVault is an all-in-one operations toolkit tailored for CentOS 7 / CentOS Stream, providing:
 
-- 基于 `cobra` + `viper` 的分层 CLI
-- 基于 `bubbletea` + `lipgloss` 的 TUI 入口
-- 基于 Docker SDK 的中间件驱动骨架
-- 内建源码编译的 Nginx 二进制驱动骨架
+- Hierarchical CLI built on `cobra` + `viper`
+- Interactive TUI built on `bubbletea` + `lipgloss`
+- Middleware driver framework powered by the Docker SDK
+- Built-in source-compiled Nginx binary driver
 
-## 当前已完成
+## Current Capabilities
 
-- 完整命令树：
-  - `opsvault tui` (全功能终端交互控制台，支持动态配置同步编辑)
-  - `opsvault init` (一键导出默认配置文件与动态服务选择安装)
-  - `opsvault reconfig` (无损配置同步与重整，自动备份并保留已有账号密码)
-  - `opsvault upgrade` (在线检测新版本、原地原子自升级与配置自动增量合并)
-  - `opsvault version` (查看当前版本、平台架构与 Go 运行时信息)
-  - `opsvault doctor` (系统与运行环境体检诊断)
-  - `opsvault nginx ...` (Nginx 二进制编译与 vhost/SSL 管理)
-  - `opsvault mysql ...` (MySQL 关系型数据库)
-  - `opsvault redis ...` (Redis 内存缓存与持久化)
-  - `opsvault postgres ...` (PostgreSQL 关系型数据库)
-  - `opsvault milvus ...` (Milvus 向量数据库，支持单机 Standalone)
-  - `opsvault qdrant ...` (Qdrant 向量数据库，支持 API Key 认证)
-  - `opsvault ollama ...` (Ollama 本地大模型/Embedding 推理引擎)
-  - `opsvault kafka ...` (Kafka 消息队列，KRaft 模式)
-  - `opsvault rocketmq ...` (RocketMQ 消息队列，一体化 Broker+NameServer)
-  - `opsvault rabbitmq ...` (RabbitMQ 消息队列，含 Management 界面)
-  - `opsvault minio ...` (MinIO 对象存储管理，内置 Console)
-  - `opsvault prometheus ...` (Prometheus 监控服务)
-  - `opsvault grafana ...` (Grafana 监控看板)
-  - `opsvault node-exporter ...` (Node Exporter 系统指标采集)
-  - `opsvault nacos ...` (Nacos 注册与配置中心)
-  - `opsvault elk ...` (ELK 日志堆栈)
-  - `opsvault gitlab ...` (GitLab 代码托管平台)
-  - `opsvault jenkins ...` (Jenkins CI/CD 自动化流水线)
-  - `opsvault k8s ...` (K3s 轻量级 Kubernetes 集群与 Kuboard 控制台)
-  - `opsvault bak ...` (配置备份与恢复)
-  - `opsvault migrate ...` (服务跨主机迁移与引擎转换)
-  - `opsvault ansible ...` (多机批量连接、巡检、自动化部署、二进制分发与服务回收)
-- 全局配置加载与内嵌默认配置模板（`//go:embed` 单二进制自包含）
-- `driver.ServiceDriver` 统一接口与 `ServiceStatus` 状态结构
-- Docker 网络/基础驱动封装（专属 `opsvault-net` 网桥）
-- Nginx 源码下载、编译安装、systemd 与基础配置生成
-- 丰富交互的 BubbleTea TUI 页面
-- 自动化单测与全平台 Makefile 交叉编译构建支持
+- Complete command tree:
+  - `opsvault tui` (Full-featured interactive terminal console with dynamic config editing)
+  - `opsvault init` (Export default configuration files and launch dynamic service selection wizard)
+  - `opsvault reconfig` (Lossless config sync and reorganization with automatic backup, preserving existing credentials)
+  - `opsvault upgrade` (Online release check, atomic in-place self-upgrade, and incremental config merge)
+  - `opsvault version` (Inspect current version, target platform, and Go runtime info)
+  - `opsvault doctor` (System and runtime environment diagnostics)
+  - `opsvault nginx ...` (Nginx source compilation and vhost/SSL management)
+  - `opsvault mysql ...` (MySQL relational database)
+  - `opsvault redis ...` (Redis in-memory cache and persistence)
+  - `opsvault postgres ...` (PostgreSQL relational database)
+  - `opsvault milvus ...` (Milvus vector database in Standalone mode)
+  - `opsvault qdrant ...` (Qdrant vector database with API Key authentication)
+  - `opsvault ollama ...` (Ollama local LLM / Embedding inference engine)
+  - `opsvault kafka ...` (Kafka message broker in KRaft mode)
+  - `opsvault rocketmq ...` (RocketMQ message broker with integrated NameServer+Broker)
+  - `opsvault rabbitmq ...` (RabbitMQ message broker with Management UI)
+  - `opsvault minio ...` (MinIO object storage with built-in Console)
+  - `opsvault prometheus ...` (Prometheus monitoring service)
+  - `opsvault grafana ...` (Grafana observability dashboard)
+  - `opsvault node-exporter ...` (Node Exporter host metrics collector)
+  - `opsvault nacos ...` (Nacos service discovery and configuration center)
+  - `opsvault elk ...` (ELK logging stack)
+  - `opsvault gitlab ...` (GitLab code hosting platform)
+  - `opsvault jenkins ...` (Jenkins CI/CD automation server)
+  - `opsvault k8s ...` (Lightweight K3s Kubernetes cluster and Kuboard dashboard)
+  - `opsvault bak ...` (Configuration backup and restore)
+  - `opsvault migrate ...` (Cross-host service migration and engine conversion)
+  - `opsvault ansible ...` (Multi-host connectivity checks, inspection, automated deployment, binary push, and cleanup)
+- Global configuration loading with embedded default templates (`//go:embed` single-binary self-contained)
+- Unified `driver.ServiceDriver` interface and `ServiceStatus` state model
+- Docker network & base driver wrapper (dedicated `opsvault-net` bridge)
+- Nginx source download, compilation, systemd unit, and base configuration generation
+- Rich interactive BubbleTea TUI panels
+- Automated unit tests and cross-platform Makefile build targets
 
-## 快速安装与自升级
+## Quick Installation & Self-Upgrade
 
-### 1. 一键脚本安装 (Linux / macOS)
+### 1. One-Line Install Script (Linux / macOS)
 
-安装脚本会自动识别操作系统（`Linux` / `Darwin`）与 CPU 架构（`amd64` / `arm64`），内置国内 GitHub 镜像加速节点轮询与 SHA256 完整性校验，并在安装后自动调用 `opsvault init --config-only` 初始化生成全量带注释的 YAML 配置文件：
+The install script automatically detects your OS (`Linux` / `Darwin`) and CPU architecture (`amd64` / `arm64`), includes built-in mirror fallback with SHA256 checksum verification, and runs `opsvault init --config-only` after installation to generate a fully commented YAML config:
 
 ```bash
-# 标准一键安装（自动获取最新 Release 版本）
+# Standard one-line install (fetches the latest release automatically)
 curl -fsSL https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
 
-# 国内服务器镜像加速一键安装（推荐国内网络使用）
+# Accelerated install via China GitHub mirror
 curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
 
-# 指定版本或自定义安装目录
+# Specify a version tag or custom install directory
 curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash -s -- --version v0.1.0 --install-dir /data/opsvault
 ```
 
-- **Linux (root)** 默认安装至 `/data/opsvault`（二进制位于 `/data/opsvault/bin/opsvault`，配置文件位于 `/data/opsvault/configs/default.yaml`，并自动软链至 `/usr/local/bin/opsvault`）。
-- **macOS / 普通用户** 默认安装至 `~/.opsvault`（配置文件位于 `~/.opsvault/configs/default.yaml`）。
+- **Linux (root)** installs to `/data/opsvault` by default (binary at `/data/opsvault/bin/opsvault`, config at `/data/opsvault/configs/default.yaml`, symlinked to `/usr/local/bin/opsvault`).
+- **macOS / non-root user** installs to `~/.opsvault` by default (config at `~/.opsvault/configs/default.yaml`).
 
-### 2. 一键脚本安装 (Windows PowerShell `irm`)
+### 2. One-Line Install Script (Windows PowerShell `irm`)
 
-Windows 10/11 可直接在 PowerShell 中通过 `irm` 一键安装，脚本会自动下载 `windows/amd64` 版本、校验 SHA256、写入用户级 `PATH` 环境变量，并自动初始化默认 YAML 配置文件（默认安装至 `%USERPROFILE%\.opsvault`）：
+On Windows 10/11, install directly via PowerShell `irm`. The script downloads the `windows/amd64` binary, verifies SHA256, updates the user-level `PATH`, and initializes the default YAML configuration (default directory: `%USERPROFILE%\.opsvault`):
 
 ```powershell
-# 标准一键安装（自动获取最新 Release 版本）
+# Standard one-line install (fetches the latest release automatically)
 irm https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
 
-# 国内网络镜像加速一键安装（推荐国内使用）
+# Accelerated install via China GitHub mirror
 irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
 
-# 指定版本或自定义安装目录
+# Specify a version tag or custom install directory
 $env:OPSVAULT_VERSION="v0.1.0"; $env:OPSVAULT_INSTALL_DIR="D:\opsvault"; irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
 ```
 
 > [!NOTE]
-> Windows 本地支持 CLI/TUI、配置管理及配合 **Docker Desktop** 使用 Docker 类中间件；`nginx`、`k8s` 等依赖 Linux 原生环境的命令仅适用于 Linux 服务器，多机 `ansible` 建议在 WSL2 下使用。
+> Windows supports the local CLI/TUI, configuration management, and Docker-based middleware via **Docker Desktop**. Commands requiring native Linux environments such as `nginx` and `k8s` only apply to Linux servers, and multi-host `ansible` is recommended under WSL2.
 
-### 3. 在线版本检测与一键自升级 (`opsvault upgrade`)
+### 3. Online Version Check & Self-Upgrade (`opsvault upgrade`)
 
-已安装 `opsvault` 的机器无需重新运行脚本，可直接通过内置自更新命令完成升级或版本回滚：
+Machines with `opsvault` installed can upgrade or roll back directly using the built-in self-update command:
 
 ```bash
-# 查看当前版本与运行平台
+# Check current version and runtime platform
 opsvault version
 
-# 仅检查是否有新版本发布（输出 Release Notes，不替换二进制）
+# Check for new releases only (prints Release Notes without replacing the binary)
 opsvault upgrade --check
 
-# 一键升级至最新稳定版（内置国内镜像加速与 SHA256 校验，自动备份并增量合并新增配置项，保留全部已有账号密码）
+# Upgrade to the latest stable release (with mirror acceleration, SHA256 check, backup, and lossless config merge)
 opsvault upgrade
 
-# 升级或回滚至指定版本 Tag
+# Upgrade or roll back to a specific version tag
 opsvault upgrade --tag v0.1.0
 
-# 仅强制重新下载并替换二进制文件（--force 不会覆盖你的配置文件）
+# Force re-download and replace the binary (--force does not overwrite your config file)
 opsvault upgrade --force
 ```
 
 > [!TIP]
-> `opsvault upgrade` 在替换新二进制后，若检测到本地已存在 `default.yaml`，会自动调用新二进制的 `opsvault reconfig`：先备份原配置，再保留所有已配置的账号密码、端口及自定义参数，仅将新版本新增的中间件配置项增量追加写入。
+> After replacing the binary, if `default.yaml` already exists locally, `opsvault upgrade` automatically runs `opsvault reconfig` using the new binary: it backs up your original config first, preserves all existing passwords, ports, and custom settings, and incrementally appends only newly introduced configuration keys.
 
-## 配置文件初始化与无损同步 (`opsvault init` / `opsvault reconfig`)
+## Configuration Initialization & Lossless Sync (`opsvault init` / `opsvault reconfig`)
 
-OpsVault 二进制文件内部已通过 Go `embed` 内嵌完整的 `default.yaml` 与 `ansible.yaml` 配置模板。即使仅下载了单个二进制文件，也可以随时一键导出或无损升级配置文件：
+OpsVault embeds full `default.yaml` and `ansible.yaml` templates inside the binary via Go `embed`. Even with a single standalone binary, you can export or upgrade configuration files at any time:
 
 ```bash
-# 仅初始化生成 default.yaml 与 ansible.yaml 配置文件（默认已存在时不覆盖，保护用户配置）
+# Generate default.yaml and ansible.yaml only (does not overwrite existing files by default)
 opsvault init --config-only
 
-# 指定输出目录或强制重置为默认配置模板（--force 覆盖前同样会自动生成时间戳备份）
+# Specify output directory or force reset to defaults (--force also creates a timestamped backup first)
 opsvault init --config-only --config-dir /data/opsvault/configs --force
 
-# 启动交互式 TUI 向导勾选并安装中间件（服务列表与已注册驱动及配置文件动态保持一致）
+# Launch the interactive TUI wizard to select and install middleware
 opsvault init
 
-# 无损重整配置：先自动备份原 default.yaml，保留全部已有账号密码与注释，仅追加新版缺失字段
+# Lossless config reorganization: backs up default.yaml, preserves all credentials/comments, appends missing fields
 opsvault reconfig
 
-# 预览将新增哪些配置字段（不写盘、不创建备份）
+# Preview new fields to be added without writing to disk or creating backups
 opsvault reconfig --dry-run
 ```
 
-配置文件默认搜索路径优先级：
+Configuration file search precedence:
 
-1. 显式指定：`opsvault --config /path/to/config.yaml ...`
-2. 当前工作目录：`./configs/default.yaml`、`./default.yaml`
-3. 可执行文件同级或上级配置目录：`<install_dir>/configs/default.yaml`
-4. 用户与系统全局目录：`~/.opsvault/configs/default.yaml`、`/data/opsvault/configs/default.yaml`、`/etc/opsvault/default.yaml`
+1. Explicit flag: `opsvault --config /path/to/config.yaml ...`
+2. Current working directory: `./configs/default.yaml`, `./default.yaml`
+3. Executable directory or parent config directory: `<install_dir>/configs/default.yaml`
+4. User & global directories: `~/.opsvault/configs/default.yaml`, `/data/opsvault/configs/default.yaml`, `/etc/opsvault/default.yaml`
 
-### 自动生成随机密码说明
+### Automatic Random Password Generation
 
-为了保证数据库等中间件的部署安全性：
-- 如果 `default.yaml` 中相关服务的密码项被配置为空（例如 `mysql.root_password: ""`、`redis.password: ""`、`postgres.password: ""`、`rabbitmq.admin_pwd: ""` 或 `minio.root_password: ""`），且在 CLI 或 TUI 安装时未额外指定自定义密码参数，系统将**自动生成一个 20 位的强随机密码**。
-- 生成的随机密码会**自动持久化写回配置文件**中。这确保了后续查看状态 (`status`)、读取凭证 (`credentials`)、重启或容器重建等操作对密码读取的一致性。
+To ensure secure defaults for databases and middleware:
+- If a password field in `default.yaml` is left empty (e.g., `mysql.root_password: ""`, `redis.password: ""`, `postgres.password: ""`, `rabbitmq.admin_pwd: ""`, or `minio.root_password: ""`) and no custom password is passed via CLI/TUI, OpsVault **automatically generates a 20-character strong random password**.
+- The generated password is **automatically persisted back into the config file**, ensuring consistent credential reads for subsequent `status`, `credentials`, restart, or container recreation operations.
 
-### GitLab 初始密码查看与重置指南
+### GitLab Initial Password Lookup & Reset Guide
 
-针对 GitLab 的凭证与密码管理：
+For GitLab credential management:
 
-1. **查看初始 root 密码**（仅适用于首次安装 24 小时内未修改密码）：
-   - **通过 OpsVault 凭证查询命令**：
+1. **View the initial root password** (valid within 24 hours of first install if unchanged):
+   - **Via OpsVault status command**:
      ```bash
      opsvault gitlab status
      ```
-   - **通过 Docker 命令行直接读取**：
+   - **Via Docker CLI**:
      ```bash
      docker exec -it gitlab cat /etc/gitlab/initial_root_password
      ```
-   - **通过宿主机挂载文件读取**（默认位于 `/data/opsvault/gitlab/config/initial_root_password`）：
+   - **Via host-mounted file** (default path `/data/opsvault/gitlab/config/initial_root_password`):
      ```bash
      cat /data/opsvault/gitlab/config/initial_root_password
      ```
 
-2. **忘记密码或密码已修改时的重置命令（无需重新安装）**：
-   - 运行命令行一键重置 root 密码：
+2. **Reset password when forgotten or changed (no reinstall needed)**:
+   - One-line CLI reset for `root`:
      ```bash
      docker exec -it gitlab gitlab-rake "gitlab:password:reset[root]"
      ```
-   - 或进入 GitLab Rails 控制台手动重置：
+   - Or reset manually via the GitLab Rails console:
      ```bash
      docker exec -it gitlab gitlab-rails console -e production
-     # 交互控制台中执行:
+     # Inside the interactive console:
      # user = User.find_by(username: 'root')
      # user.password = 'YourNewPassword123'
      # user.password_confirmation = 'YourNewPassword123'
@@ -198,47 +198,46 @@ opsvault reconfig --dry-run
      ```
 
 > [!NOTE]
-> **安全最佳实践**：无需也不建议将用户登录密码硬编码在 `default.yaml` 配置文件中或写入 `audit.log` 审计日志中。初始密码存在系统临时凭据文件中，修改后的密码由 GitLab 内部数据库加密存储，忘记密码可随时通过上述命令重置。
+> **Security Best Practice**: Do not hardcode user login passwords in `default.yaml` or write them into `audit.log`. Initial passwords live in a temporary credential file, and updated passwords are stored encrypted in GitLab's internal database.
 
+## AI & Vector Database Services
 
-## AI 与向量数据库服务
+OpsVault natively integrates popular open-source vector databases and local LLM inference engines with full lifecycle management:
 
-OpsVault 原生集成了目前主流的开源向量数据库与大模型本地推理引擎，支持单机快速拉起与全生命周期运维：
+### 1. Milvus Vector Database (Docker Standalone)
 
-### 1. Milvus 向量数据库 (Docker Standalone)
-
-采用官方单机嵌入式模式（内置嵌入式 etcd 与本地文件系统持久化存储），开箱即用：
+Uses the official standalone embedded mode (with built-in etcd and local filesystem persistence), ready out of the box:
 
 ```bash
-# 安装并拉起 Milvus 单机实例
+# Install and start Milvus standalone
 opsvault milvus install
 
-# 启停与状态检查
+# Lifecycle controls
 opsvault milvus start
 opsvault milvus stop
 opsvault milvus restart
 opsvault milvus status
 
-# 查看日志与版本升级
+# Logs and version upgrade
 opsvault milvus log
 opsvault milvus upgrade --tag v2.4.15
 
-# 卸载服务（可选 --purge 彻底删除宿主机挂载数据）
+# Uninstall (use --purge to remove host-mounted data)
 opsvault milvus uninstall [--purge]
 ```
 
-- **默认端口**：`19530` (gRPC / RESTful API)、`9091` (Metrics / Healthz)
-- **挂载目录**：`/data/opsvault/milvus/data` 挂载至容器 `/var/lib/milvus`
+- **Default Ports**: `19530` (gRPC / RESTful API), `9091` (Metrics / Healthz)
+- **Mount Path**: `/data/opsvault/milvus/data` -> `/var/lib/milvus`
 
-### 2. Qdrant 向量数据库 (Docker)
+### 2. Qdrant Vector Database (Docker)
 
-轻量高效的 Rust 向量数据库，内置可视化 Web 控制台：
+Lightweight and high-performance Rust vector database with a built-in Web Dashboard:
 
 ```bash
-# 安装 Qdrant（支持通过 --api-key 启用安全访问控制）
+# Install Qdrant (supports --api-key for access control)
 opsvault qdrant install [--api-key your_secret_key]
 
-# 生命周期管理
+# Lifecycle management
 opsvault qdrant start
 opsvault qdrant stop
 opsvault qdrant restart
@@ -248,12 +247,12 @@ opsvault qdrant upgrade --tag v1.13.0
 opsvault qdrant uninstall [--purge]
 ```
 
-- **默认端口**：`6333` (REST API / Web Dashboard)、`6334` (gRPC)
-- **挂载目录**：`/data/opsvault/qdrant/storage`
+- **Default Ports**: `6333` (REST API / Web Dashboard), `6334` (gRPC)
+- **Mount Path**: `/data/opsvault/qdrant/storage`
 
-### 3. Ollama 本地推理引擎 (Docker)
+### 3. Ollama Local Inference Engine (Docker)
 
-本地大模型与向量 Embedding 模型推理工具，提供兼容 OpenAI 的 API 接口：
+Local LLM and Embedding inference server providing an OpenAI-compatible API:
 
 ```bash
 opsvault ollama install
@@ -265,188 +264,185 @@ opsvault ollama upgrade --tag latest
 opsvault ollama uninstall [--purge]
 ```
 
-- **默认端口**：`11434` (HTTP API / OpenAI Compatible Base URL `/v1`)
-- **挂载目录**：`/data/opsvault/ollama/models`
+- **Default Port**: `11434` (HTTP API / OpenAI Compatible Base URL `/v1`)
+- **Mount Path**: `/data/opsvault/ollama/models`
 
+## Kubernetes Cluster & Dashboard (`k8s`)
 
-## Kubernetes 集群与控制台 (k8s)
-
-基于轻量级 K3s 实现的一键单机/边缘 Kubernetes 发行版管理：
+One-click single-node / edge Kubernetes distribution powered by lightweight K3s:
 
 ```bash
-# 一键安装轻量 Kubernetes 集群
+# Install lightweight Kubernetes cluster
 opsvault k8s install
 
-# 部署并访问 Web 可视化管理面板 (如 Kuboard)
+# Deploy and access Web management UI (e.g. Kuboard)
 opsvault k8s dashboard
 
-# 查看集群运行状态与核心资源
+# Inspect cluster status and core resources
 opsvault k8s status
 opsvault k8s get nodes
 opsvault k8s get pods
 
-# 集群健康诊断与卸载
+# Cluster diagnostics and uninstall
 opsvault k8s doctor
 opsvault k8s uninstall [--purge]
 ```
 
+## Service Asset Migration (`migrate`)
 
-## 服务资产迁移 (migrate)
-
-支持跨主机群组的数据同步迁移与运行引擎格式转换：
+Supports cross-host group data synchronization and runtime engine conversion:
 
 ```bash
-# 跨主机迁移：将 mysql 服务配置与数据从 test 主机组同步至 prod 主机组
+# Cross-host migration: sync mysql config and data from test_servers to prod_servers
 opsvault migrate host --service mysql --source test_servers --target prod_servers --sync-data
 
-# 引擎转换：将单机 Docker 模式运行的服务转换并迁移至 Kubernetes
+# Engine conversion: migrate a Docker-based service to Kubernetes
 opsvault migrate engine --service redis --from docker --to k8s
 
-# 查看当前迁移任务状态与进度
+# Check current migration task status and progress
 opsvault migrate status
 ```
 
+## Configuration Backup & Restore (`bak`)
 
-## 配置备份与恢复 (bak)
+`opsvault bak` backs up and restores middleware configuration files (such as `my.cnf`, `redis.conf`, Nginx `conf/`, etc.) along with the global `default.yaml`.
 
-`opsvault bak` 子命令用于备份和恢复各中间件服务的配置文件（如 MySQL 的 `my.cnf`、Redis 的 `redis.conf`、Nginx 的 `conf/` 目录等）以及全局 `default.yaml` 配置文件。
-
-### 1. 创建备份
-备份文件默认以 `backup_YYYYMMDD_HHMMSS` 命名，也可以自定义名称和描述。
+### 1. Create Backup
+Backups are named `backup_YYYYMMDD_HHMMSS` by default, or you can specify a custom name and description.
 
 ```bash
-# 备份所有服务的配置及全局配置
-opsvault bak create --desc "系统初始化配置备份"
+# Back up all service configs and global config
+opsvault bak create --desc "Initial system config backup"
 
-# 备份指定服务的配置（如仅备份 mysql 和 nginx）
+# Back up specific services only (e.g. mysql and nginx)
 opsvault bak create mysql nginx --name my-init-backup
 ```
 
-### 2. 查看备份列表
+### 2. List Backups
 ```bash
 opsvault bak list
 ```
 
-### 3. 恢复配置
-恢复指定备份的配置文件，在执行恢复前有安全确认交互，也可使用 `-f` 强行覆盖。
+### 3. Restore Configuration
+Prompts for confirmation before restoring, or use `-f` to force overwrite.
 
 ```bash
-# 恢复备份中的所有服务配置
+# Restore all service configs from a backup
 opsvault bak restore my-init-backup
 
-# 仅恢复备份中的 nginx 配置
+# Restore only nginx config from a backup
 opsvault bak restore my-init-backup nginx
 
-# 强制恢复无需确认交互
+# Force restore without interactive confirmation
 opsvault bak restore my-init-backup -f
 ```
 
-### 4. 删除备份
+### 4. Delete Backup
 ```bash
 opsvault bak delete my-init-backup
 ```
 
-## Nginx 服务与 vhost 虚拟主机管理
+## Nginx Service & Virtual Host Management
 
-OpsVault 内置生产级 Nginx vhost 配置生成器（支持独立日志隔离、安全 Header、Let's Encrypt 证书验证与 WebSocket 代理）：
+OpsVault includes a production-ready Nginx vhost config generator (isolated access/error logs, security headers, Let's Encrypt ACME verification, and WebSocket proxying):
 
 ```bash
-# 1. 基础生命周期管理
+# 1. Basic lifecycle management
 opsvault nginx install
 opsvault nginx start
 opsvault nginx status
 
-# 2. 添加静态 Web 站点虚拟主机
+# 2. Add a static website vhost
 opsvault nginx vhost add --domain web.example.com --root /data/wwwroot/web
 
-# 3. 添加后端服务端口反向代理 (支持 --proxy / -p 参数)
-# 自动将本地 8080 端口转发为标准 proxy_pass http://127.0.0.1:8080;
+# 3. Add a reverse proxy vhost (supports --proxy / -p)
+# Automatically maps local port 8080 to proxy_pass http://127.0.0.1:8080;
 opsvault nginx vhost add --domain api.example.com --proxy 8080
 
-# 也可显式指定后端服务 URL
+# Or specify an explicit backend URL
 opsvault nginx vhost add --domain service.example.com --proxy http://127.0.0.1:9000
 
-# 4. Let's Encrypt SSL 证书申请与一键 HTTPS 绑定
+# 4. Apply for a Let's Encrypt SSL certificate and enable HTTPS
 opsvault nginx ssl apply --domain api.example.com
 ```
 
-## 构建与测试
+## Build & Test
 
-项目提供标准 `Makefile` 支持本地编译与跨平台交叉打包构建：
+A standard `Makefile` is included for local builds and cross-platform compilation:
 
 ```bash
-# 1. 运行单元测试
+# 1. Run unit tests
 go test ./...
 
-# 2. 本地快速构建
-make build                  # 编译当前平台可执行文件至 bin/opsvault
+# 2. Quick local build
+make build                  # Compile binary for current platform to bin/opsvault
 
-# 3. 跨平台交叉编译 (输出至 bin/)
-make build-linux            # 编译 Linux (amd64) 二进制 (生产服务器目标)
-make build-darwin-arm64     # 编译 macOS (Apple Silicon M系列)
-make build-darwin-amd64     # 编译 macOS (Intel)
-make build-windows          # 编译 Windows (amd64)
-make build-all              # 一键编译所有主流平台二进制
+# 3. Cross-platform builds (output to bin/)
+make build-linux            # Linux (amd64) binary (production server target)
+make build-darwin-arm64     # macOS (Apple Silicon)
+make build-darwin-amd64     # macOS (Intel)
+make build-windows          # Windows (amd64)
+make build-all              # Build binaries for all supported platforms
 
-# 4. 代码质量与格式化
-make fmt                    # go fmt 格式化源码
-make vet                    # go vet 静态代码检查
-make clean                  # 清理 bin/ 目录
+# 4. Code quality & cleanup
+make fmt                    # Run go fmt
+make vet                    # Run go vet
+make clean                  # Clean bin/ directory
 ```
 
-## 核心架构设计亮点
+## Core Architecture Highlights
 
-- **统一驱动抽象 (`driver.ServiceDriver`)**：严格定义标准组件生命周期（Install / Start / Stop / Restart / Uninstall / Upgrade / Status）通用接口，CLI、TUI 命令层与底层 Docker/二进制/K8s 驱动完全解耦。
-- **CLI 工厂模式规约 (`cmd/common/factory.go`)**：全量 18+ 个中间件统一通过工厂函数自动组装生命周期子命令，零样板代码冗余，扩展新服务仅需数行代码。
-- **Docker 专属网桥与规范持久化**：所有容器驱动组件统一接入专属网桥 `opsvault-net` (`172.28.0.0/16`) 实现容器内网互通，宿主机数据持久化目录统一规范于 `/data/opsvault/{service}`，支持 `--purge` 级联清理。
-- **原生 AI & 向量数据库生态支持**：开箱即用集成 Milvus (单机嵌入式)、Qdrant 与 Ollama，全自动化健康探针与客户端访问凭据卡片输出。
-- **Nginx Binary 驱动内建编排**：由 OpsVault Go 源码内建编排下载 Nginx/PCRE/OpenSSL 源码并编译优化，自动注册 Systemd 服务与 Logrotate。
-- **中心与边缘协同架构**：结合 `ansible push` 边缘推流与批量编排，中心端一键批量批量巡检与部署，目标节点即可直接独立运行 `opsvault tui` 就地排查。
+- **Unified Driver Abstraction (`driver.ServiceDriver`)**: Defines a standard lifecycle interface (`Install` / `Start` / `Stop` / `Restart` / `Uninstall` / `Upgrade` / `Status`), cleanly decoupling CLI/TUI layers from underlying Docker/Binary/K8s drivers.
+- **CLI Factory Pattern (`cmd/common/factory.go`)**: All 18+ middleware commands assemble their lifecycle subcommands via a shared factory, eliminating boilerplate and allowing new services to be added in just a few lines.
+- **Dedicated Docker Bridge & Standardized Persistence**: All containerized services join the `opsvault-net` (`172.28.0.0/16`) bridge for inter-container communication, with host data persisted under `/data/opsvault/{service}` and optional `--purge` cleanup.
+- **Native AI & Vector DB Ecosystem**: Built-in support for Milvus (Standalone), Qdrant, and Ollama with automated health probes and formatted credential cards.
+- **Built-in Nginx Binary Orchestration**: Pure Go orchestration downloads and compiles Nginx/PCRE/OpenSSL from source, configuring Systemd units and Logrotate automatically.
+- **Center-to-Edge Collaboration**: Combines `ansible push` and batch orchestration so managed nodes can run `opsvault tui` locally for on-site diagnostics.
 
-## 说明
+## Notes
 
-当前版本重点完成项目基础设施与命令/驱动骨架，已经满足：
+The current release establishes the core infrastructure and command/driver architecture:
 
-- 命令分层完整
-- 驱动层和命令层解耦
-- Docker 统一走 `pkg/dockercli`
-- Nginx 统一走 Binary Driver
+- Complete hierarchical command tree
+- Decoupled driver and command layers
+- Unified Docker operations via `pkg/dockercli`
+- Unified Nginx operations via Binary Driver
 
-仍需继续深化的部分包括：
+Areas for continued refinement:
 
-- Docker 容器创建参数与健康检查细节
-- RocketMQ 死信统计真实实现
-- Nginx vhost/SSL 配置联动与 HTTPS 强制跳转
-- TUI 与实时驱动状态联动
-- 更细粒度测试覆盖
+- Fine-grained Docker container creation flags and health check tuning
+- Live RocketMQ dead-letter queue statistics
+- Deeper Nginx vhost/SSL integration and HTTPS redirect rules
+- Real-time TUI state synchronization with drivers
+- Expanded unit test coverage
 
-## Ansible 批量多机运维命令 (ansible)
+## Ansible Batch Multi-Host Operations (`ansible`)
 
-`opsvault ansible` 子命令组允许您从本地控制端（如您的 Mac 笔记本）批量对多台远程服务器进行环境测试、Shell 命令执行、多机系统巡检以及中间件一键部署。
+The `opsvault ansible` command group lets you run connectivity checks, ad-hoc shell commands, multi-host diagnostics, and one-click middleware deployments from a local control machine (e.g., your MacBook) across multiple remote servers.
 
-### 1. 准备工作
+### 1. Prerequisites
 
-*   **控制机 (如 Mac 笔记本)**：需要安装 `ansible` 和 `ansible-playbook`。
+*   **Control Machine (e.g., MacBook)**: Requires `ansible` and `ansible-playbook`.
     ```bash
-    # 在 macOS 上使用 Homebrew 安装
+    # Install on macOS via Homebrew
     brew install ansible
     ```
-*   **受控远程服务器**：只需开启 SSH 且内置 Python，**无需**安装任何 Ansible 代理或客户端。
-*   **配置主机清单**：
-    
-    Ansible 使用独立的配置文件。首先需要将示例配置 `configs/ansible.example.yaml` 复制为 `configs/ansible.yaml`：
-    
+*   **Managed Remote Servers**: Only SSH and Python are required—**no** Ansible agent or client installation needed.
+*   **Inventory Configuration**:
+
+    Ansible uses a dedicated config file. Copy `configs/ansible.example.yaml` to `configs/ansible.yaml`:
+
     ```bash
     cp configs/ansible.example.yaml configs/ansible.yaml
     ```
-    
-    然后在 `configs/ansible.yaml` 中配置远程主机组、IP、SSH端口、账号及密码/私钥：
-    
+
+    Then configure host groups, IPs, SSH ports, users, and passwords/private keys in `configs/ansible.yaml`:
+
     ```yaml
     ansible:
       bin_path: "ansible"
       playbook_bin_path: "ansible-playbook"
-      temp_dir: "./ansible_tmp"                     # 临时清单文件生成目录
+      temp_dir: "./ansible_tmp"                     # Temp directory for generated inventory files
       inventory:
         groups:
           - name: "db_servers"
@@ -454,125 +450,151 @@ make clean                  # 清理 bin/ 目录
               - ip: "192.168.1.10"
                 port: 22
                 user: "root"
-                ssh_password: "YourPassword"         # 使用密码登录时填入
-                ssh_private_key: "/Users/yourname/.ssh/id_rsa" # 使用私钥登录时填入绝对路径
-                python_interpreter: "/usr/bin/python3"         # 远程 Python 解释器路径
+                ssh_password: "YourPassword"         # Fill in for password auth
+                ssh_private_key: "/Users/yourname/.ssh/id_rsa" # Absolute path for key auth
+                python_interpreter: "/usr/bin/python3"         # Remote Python path
     ```
 
-### 1.2 多环境配置与切换
+### 1.2 Multi-Environment Configuration & Switching
 
-Ansible 命令组支持多环境配置，通过 `-e` 或 `--env` 参数指定环境：
+The Ansible command group supports multiple environments via `-e` or `--env`:
 
-1. **测试环境配置**：
-   复制为 `configs/ansible.test.yaml` 并填写测试机资产：
+1. **Test Environment**:
+   Copy to `configs/ansible.test.yaml` and fill in your test hosts:
    ```bash
    cp configs/ansible.example.yaml configs/ansible.test.yaml
    ```
-   使用 `-e test` 执行命令：
+   Run with `-e test`:
    ```bash
    opsvault ansible ping -e test --group db_servers
    ```
 
-2. **生产环境配置**：
-   复制为 `configs/ansible.prod.yaml` 并填写生产机资产：
+2. **Production Environment**:
+   Copy to `configs/ansible.prod.yaml` and fill in your production hosts:
    ```bash
    cp configs/ansible.example.yaml configs/ansible.prod.yaml
    ```
-   使用 `-e prod` 执行命令：
+   Run with `-e prod`:
    ```bash
    opsvault ansible ping -e prod --group db_servers
    ```
 
 > [!IMPORTANT]
-> **关于 macOS 控制端的写权限说明**：
-> 默认的临时目录如果配置为 `/data/opsvault/ansible/tmp`，而在 macOS 上根目录 `/data` 可能是只读的，会导致报错：`mkdir /data: read-only file system`。
-> **解决方法**：请在对应的配置文件（如 `configs/ansible.yaml`）中，将 `ansible.temp_dir` 修改为本地可写目录（如 `./ansible_tmp` 或 `/tmp/ansible`）。
+> **Write Permissions on macOS Control Machines**:
+> If `ansible.temp_dir` defaults to `/data/opsvault/ansible/tmp`, macOS may fail with `mkdir /data: read-only file system` because `/` is read-only.
+> **Solution**: Set `ansible.temp_dir` in your `configs/ansible*.yaml` to a writable local path such as `./ansible_tmp` or `/tmp/ansible`.
 
-### 2. 批量运维命令示例
+### 2. Batch Operation Examples
 
-*   **批量连通性测试 (Ping)**：
+*   **Batch Connectivity Test (`ping`)**:
     ```bash
-    # 测试所有主机的 SSH 连通性
+    # Test SSH connectivity across all hosts in the group
     opsvault ansible ping --group my_servers
     ```
-*   **批量执行临时 Shell 命令 (Exec)**：
+*   **Batch Ad-Hoc Shell Execution (`exec`)**:
     ```bash
-    # 在受控机器上并发执行 ad-hoc 命令
+    # Run ad-hoc commands concurrently across managed hosts
     opsvault ansible exec --cmd "uptime" --group my_servers
     ```
-*   **查看主机与分组清单 (List)**：
-    快速查看当前 Ansible 配置文件（如 `ansible.yaml` 或 `-e prod` 对应环境）中已配置的所有服务器分组列表、目标主机及连接认证方式：
+*   **List Host Groups & Inventory (`list`)**:
+    Quickly inspect all configured server groups, target hosts, and auth methods for the active environment:
     ```bash
     opsvault ansible list
     ```
-*   **多机环境巡检 (Doctor)**：
-    获取远程节点的负载、内存、磁盘以及 Docker/Nginx 服务运行状态，并在终端渲染出 Lipgloss 漂亮的统计表格：
+*   **Multi-Host Health Check (`doctor`)**:
+    Collect CPU load, memory, disk usage, and Docker/Nginx status from remote nodes and render a Lipgloss table:
     ```bash
     opsvault ansible doctor --group my_servers
     ```
-*   **批量一键部署中间件 (Deploy)**：
-    通过 Ansible Playbook 批量向远程机器部署指定中间件（支持 docker、mysql、redis、rabbitmq、nginx、minio）：
+*   **Batch Middleware Deployment (`deploy`)**:
+    Deploy middleware across remote hosts via Ansible Playbooks (supports `docker`, `mysql`, `redis`, `rabbitmq`, `nginx`, `minio`):
     ```bash
-    # 远程批量拉取并部署 Redis 容器，包含专属网桥与持久化挂载
+    # Batch deploy Redis containers with dedicated bridge networking and persistent volumes
     opsvault ansible deploy --service redis --group my_servers
     ```
     > [!NOTE]
-    > 当部署 `mysql`、`redis`、`rabbitmq`、`minio` 时如果密码为空，系统会自动通过 `credutil.GenPassword(20)` 生成 20 位高强度密码下发至集群，并在终端通过 Lipgloss 彩色边框卡片清晰输出部署成功凭据。
-*   **二进制与配置一键下发 (Push)**：
-    将控制端本地编译好的 Linux 二进制文件（如 `opsvault-linux-amd64`）和 `default.yaml` 配置文件推送至被控集群主机的 `/data/opsvault/bin` 和 `/configs` 中，并自动在目标服务器创建 `/usr/local/bin/opsvault` 软链接。
+    > When deploying `mysql`, `redis`, `rabbitmq`, or `minio` without an explicit password, OpsVault automatically generates a 20-character strong password via `credutil.GenPassword(20)`, deploys it across the cluster, and prints a styled credential card in the terminal.
+*   **Push Binary & Config to Edge Nodes (`push`)**:
+    Push a locally compiled Linux binary (e.g., `opsvault-linux-amd64`) and `default.yaml` to `/data/opsvault/bin` and `/configs` on remote hosts, creating a `/usr/local/bin/opsvault` symlink automatically:
     ```bash
-    # 下发可执行文件与配置文件到被控端
+    # Push binary and configuration to managed hosts
     opsvault ansible push --group my_servers --bin ./bin/opsvault-linux-amd64 --config-path ./configs/default.yaml
     ```
-    **✨ 边缘协同亮点**：下发成功后，登录任意目标节点 SSH，敲下 `opsvault tui` 或 `opsvault status` 即可就地使用可视化运维终端，实现“中心批量自动化，边缘单机深度排查”！
-*   **批量优雅回收与清理 (Uninstall)**：
-    对远程集群批量卸载指定组件或 Docker Engine。携带 `--purge` 标志时会彻底物理擦除挂载数据卷与站点日志目录：
+    **✨ Edge Collaboration**: Once pushed, SSH into any target node and run `opsvault tui` or `opsvault status` locally—enabling centralized batch automation with local on-node troubleshooting.
+*   **Batch Uninstall & Cleanup (`uninstall`)**:
+    Uninstall middleware or Docker Engine across remote clusters. Add `--purge` to wipe mounted data volumes and log directories:
     ```bash
-    # 仅卸载服务容器/进程（安全保留数据卷）
+    # Uninstall service containers/processes (preserves data volumes)
     opsvault ansible uninstall --service mysql --group my_servers
 
-    # 深度物理回收（连同宿主机 /data/opsvault/rabbitmq 挂载目录彻底清空）
+    # Deep purge (removes host mount directory /data/opsvault/rabbitmq as well)
     opsvault ansible uninstall --service rabbitmq --group my_servers --purge
     ```
 
-## TUI 运维工作台说明
+## TUI Operations Console Guide
 
-使用 `opsvault tui` 命令即可启动全交互式的 OpsVault 运维控制台。
+Run `opsvault tui` to launch the interactive OpsVault terminal console.
 
-### 核心区域与焦点切换
+### Focus Areas & Switching
 
-- 控制台拥有三个焦点区域：**Sidebar（左侧边栏）**、**Detail（右侧详情区）**、**Drawer（底部抽屉）**。
-- 按下 **`Tab`** 键可在当前开启的焦点区域之间循环切换焦点。
+- The console has three focus areas: **Sidebar**, **Detail**, and **Drawer** (bottom drawer).
+- Press **`Tab`** to cycle focus between currently visible areas.
 
-### 全局导航
+### Global Navigation
 
-- 按 **`h` / `l`** 或 **`←` / `→`** 键可在顶部的 `Dashboard`、`Nginx`、`Docker`、`Doctor`、`Config` 面板页签之间切换。
-- 在 `5:Config` 面板中，左侧分类与右侧参数**动态映射自 Viper 加载的 YAML 配置**（新增任何中间件均自动出现），支持标量、布尔、`[]string` 列表的交互式编辑与保存。
-- 在 `Dashboard` 面板的高亮行按下 **`Enter`** 可以直接跳转到对应的子管理面板。
-- 按 **`q`** 或 **`Ctrl+C`** 退出控制台。
+- Press **`h` / `l`** or **`←` / `→`** to switch between top tabs: `Dashboard`, `Nginx`, `Docker`, `Doctor`, and `Config`.
+- In the `5:Config` tab, left categories and right parameters are **dynamically mapped from Viper's loaded YAML config** (newly added middleware appears automatically), supporting interactive editing and saving of scalars, booleans, and `[]string` lists.
+- Press **`Enter`** on a highlighted row in `Dashboard` to jump directly to its management sub-panel.
+- Press **`q`** or **`Ctrl+C`** to exit the console.
 
-### 高频操作快捷键
+### Quick Action Shortcuts
 
-在 `Dashboard` 或 `Docker`/`Nginx` 服务面板，当选中具体服务后，可通过以下单键快捷执行操作：
+In `Dashboard`, `Docker`, or `Nginx` panels, select a service and press:
 
-- **`s`**：启动服务 (Start)
-- **`x`**：停止服务 (Stop)
-- **`r`**：重启服务 (Restart)
-- **`i`**：安装服务 (Install)
-- **`l`**：在底部抽屉查看最新日志 (Logs)
-- **`t`**：切换底部抽屉，显示最近执行任务的状态与输出 (Task Logs)
-- **`d`**：卸载服务 / 删除虚拟主机 (Uninstall / Delete) — 属于**危险操作**，会触发红色的二次确认提示
-- **`esc`**：取消当前确认提示或折叠底部抽屉
+- **`s`**: Start service
+- **`x`**: Stop service
+- **`r`**: Restart service
+- **`i`**: Install service
+- **`l`**: View latest logs in the bottom drawer
+- **`t`**: Toggle the bottom drawer to inspect recent task status and output
+- **`d`**: Uninstall service / Delete vhost (**destructive action** — triggers a red confirmation prompt)
+- **`esc`**: Cancel confirmation prompt or collapse the bottom drawer
 
-### 资源管理快捷键 (Nginx 面板)
+### Resource Management Shortcuts (Nginx Panel)
 
-在 Nginx 子面板的 `VHosts` 与 `Certificates` 子模式中：
+In the Nginx panel's `VHosts` and `Certificates` modes:
 
-- **VHosts（虚拟主机管理）**：
-  - **`a`**：添加新的虚拟主机。交互式提示您输入域名（Domain Name），按回车后系统会自动推荐 Root 目录，按回车或修改后回车即可一键生成配置并自动热重载 Nginx。
-  - **`d`**：删除所选中的虚拟主机配置文件（安全起见，默认保留网站根目录文件），需要输入 `y` 或 `Enter` 二次确认。
-- **Certificates（SSL 证书管理）**：
-  - **`a`**：输入域名为特定站点申请 Let's Encrypt 证书并绑定启用 HTTPS。
-  - **`r`**：为当前选中的站点手动续期 SSL 证书。
-  - **`d`**：删除 SSL 证书并恢复 HTTP 状态。
+- **VHosts (Virtual Host Management)**:
+  - **`a`**: Add a new virtual host. Enter the domain name and confirm or customize the suggested root directory to generate the config and reload Nginx.
+  - **`d`**: Delete the selected virtual host config (preserves the web root directory by default; requires `y` or `Enter` confirmation).
+- **Certificates (SSL Certificate Management)**:
+  - **`a`**: Apply for a Let's Encrypt certificate for a domain and enable HTTPS.
+  - **`r`**: Renew the SSL certificate for the selected site.
+  - **`d`**: Delete the SSL certificate and revert to HTTP.
+
+## AI Agent Skills Integration (`opsvault-skill`)
+
+If you use an AI coding assistant that supports the Agent Skills specification (such as Claude Code, Codex, Cursor, Antigravity, etc.), you can install the official [`opsvault-skill`](https://github.com/chenxi2015/opsvault-skill). It enables your AI agent to operate the `opsvault` CLI through natural language for middleware deployment, Nginx vhost/SSL management, Ansible cluster orchestration, and troubleshooting.
+
+### 1. Installation
+
+- **Option 1: Install via `skills` CLI (Recommended)**
+
+  ```bash
+  npx skills add https://github.com/chenxi2015/opsvault-skill
+  ```
+
+- **Option 2: Manual Git Clone**
+
+  ```bash
+  git clone https://github.com/chenxi2015/opsvault-skill.git ~/.agents/skills/opsvault
+  ```
+
+  > [!TIP]
+  > If your AI tool reads skills from a tool-specific directory (e.g., `~/.claude/skills/opsvault` for Claude Code), clone or symlink the repository into that directory.
+
+### 2. Capabilities & Safety Guardrails
+
+- **Natural Language Operations**: Ask the AI agent directly to install, start, stop, or upgrade middleware, configure Nginx `vhost`s and Let's Encrypt SSL certificates, run `opsvault doctor`, execute `ansible` cluster operations, inspect K3s resources, or back up and migrate configurations.
+- **Mandatory Confirmation for Sensitive Actions**: Built-in safety rules require explicit user confirmation before executing destructive or high-impact commands—including `uninstall`, `--purge`, deleting `vhost`s or SSL certificates, production-targeted operations (`-e prod` / `--group all`), and config restore/migration—by first presenting the exact command and blast radius.
 
