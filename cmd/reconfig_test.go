@@ -33,8 +33,8 @@ func TestReconfigCommandDryRunAndMerge(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("reconfig dry-run failed: %v", err)
 	}
-	if !strings.Contains(out.String(), "Dry-Run Preview") {
-		t.Errorf("expected dry-run preview in output, got:\n%s", out.String())
+	if !strings.Contains(out.String(), "Dry-Run Preview") || !strings.Contains(out.String(), "- [missing]") {
+		t.Errorf("expected dry-run preview with diff comparison in output, got:\n%s", out.String())
 	}
 
 	// Execute real merge
@@ -59,5 +59,42 @@ func TestReconfigCommandDryRunAndMerge(t *testing.T) {
 	}
 	if !strings.Contains(string(updated), "qdrant:") {
 		t.Errorf("expected missing middleware section qdrant to be added")
+	}
+}
+
+func TestPostUpgradeDiffRendering(t *testing.T) {
+	v := viper.New()
+	cmd := newUpgradeCommand(v)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+
+	// Case 1: No differences -> silently ignored
+	renderPostUpgradeDiff(cmd, "✓ Configuration is already up-to-date: /data/opsvault/configs/default.yaml (all 42 existing keys preserved, no missing fields)\n")
+	if out.Len() != 0 {
+		t.Errorf("expected empty output when config is up-to-date, got:\n%s", out.String())
+	}
+
+	// Case 2: Differences detected -> highlighted comparison and strong prompt
+	dryRunOutput := `╭──────────────────────────────────────────────────╮
+│ ★ Dry-Run Preview: Configuration differences     │
+│ Target:    /data/opsvault/configs/default.yaml   │
+│ Preserved: 40 existing keys preserved            │
+│ Added:     2 new fields                          │
+│   - [missing] qdrant.image  ->  + qdrant.image: qdrant/qdrant:latest │
+│   - [missing] qdrant.port   ->  + qdrant.port: 6333 │
+╰──────────────────────────────────────────────────╯`
+	renderPostUpgradeDiff(cmd, dryRunOutput)
+	rendered := out.String()
+	for _, want := range []string{
+		"Configuration Differences Detected",
+		"qdrant.image",
+		"qdrant.port",
+		"ACTION REQUIRED",
+		"opsvault reconfig",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("expected %q in rendered diff output, got:\n%s", want, rendered)
+		}
 	}
 }

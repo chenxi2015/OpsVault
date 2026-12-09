@@ -48,14 +48,14 @@ func newUpgradeCommand(cfg *viper.Viper) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Self-upgrade OpsVault and safely reconcile existing configuration files",
+		Short: "Self-upgrade OpsVault and check for configuration schema differences",
 		Long: `Self-upgrade the OpsVault binary to the latest or a specific release version.
 
-After replacing the binary, OpsVault automatically invokes the new binary's 'reconfig'
-command if an existing default.yaml is detected:
-  1. Creates a timestamped backup of your current default.yaml first.
-  2. Preserves all existing settings (passwords, ports, custom paths, image tags).
-  3. Appends only newly introduced middleware sections and fields.
+After replacing the binary, OpsVault automatically runs the new binary's
+'reconfig --dry-run' command if an existing default.yaml is detected:
+  1. Compares your current default.yaml with the new version's embedded template.
+  2. If differences exist, highlights them in red and prompts you to run 'opsvault reconfig'.
+  3. If your configuration is already up-to-date, skips silently.
 
 Note: --force (-f) only forces re-downloading and replacing the binary itself; it never
 overwrites your configuration passwords or custom parameters.`,
@@ -140,46 +140,121 @@ overwrites your configuration passwords or custom parameters.`,
 	return cmd
 }
 
-// runPostUpgradeReconfig invokes the newly installed binary's reconfig command so that
-// new default.example.yaml fields are merged while existing passwords/settings are backed up and preserved.
+// runPostUpgradeReconfig invokes the newly installed binary's 'reconfig --dry-run'
+// to check for configuration differences without modifying existing files.
+// If differences are found, they are highlighted in red with a strong prompt to run reconfig.
+// If there are no differences, it returns silently.
 func runPostUpgradeReconfig(cmd *cobra.Command, cfg *viper.Viper, executablePath string) {
 	targetCfg := resolveReconfigTargetPath(cfg, "")
 	if _, err := os.Stat(targetCfg); err != nil {
-		cmd.Printf("\n%s No existing config at %s; run %s or %s when ready.\n",
-			infoStyle.Render("ℹ"),
-			targetCfg,
-			successStyle.Render("opsvault init --config-only"),
-			successStyle.Render("opsvault reconfig"),
-		)
 		return
 	}
 
 	bakDir := resolveReconfigBackupDir(cfg, targetCfg, "")
-	cmd.Printf("\n%s Syncing configuration schema with the new version (existing passwords will be backed up and preserved)...\n",
-		infoStyle.Render("->"),
-	)
-
-	reconfigCmd := exec.Command(executablePath, "reconfig", "--config-path", targetCfg, "--backup-dir", bakDir)
+	reconfigCmd := exec.Command(executablePath, "reconfig", "--config-path", targetCfg, "--backup-dir", bakDir, "--dry-run")
 	out, err := reconfigCmd.CombinedOutput()
 	if err != nil {
-		cmd.Printf("%s Auto config reconciliation failed: %v\n", warnStyle.Render("⚠"), err)
+		cmd.Printf("\n%s Config diff check failed: %v\n", warnStyle.Render("⚠"), err)
 		if msg := strings.TrimSpace(string(out)); msg != "" {
 			cmd.Println(msg)
 		}
-		cmd.Printf("Please run %s manually to merge new config fields safely.\n",
-			successStyle.Render("opsvault reconfig"),
+		cmd.Printf("Please run %s to inspect or merge new config fields.\n",
+			diffBoldRedStyle.Render("opsvault reconfig --dry-run"),
 		)
 		return
 	}
 
-	if msg := strings.TrimSpace(string(out)); msg != "" {
-		cmd.Println(msg)
+	renderPostUpgradeDiff(cmd, string(out))
+}
+
+type parsedDryRunDiff struct {
+	TargetLine    string
+	PreservedLine string
+	AddedLine     string
+	DiffLines     []string
+}
+
+func parseReconfigDryRunOutput(raw string) (parsedDryRunDiff, bool) {
+	var parsed parsedDryRunDiff
+	if strings.TrimSpace(raw) == "" ||
+		strings.Contains(raw, "already up-to-date") ||
+		strings.Contains(raw, "no missing fields") {
+		return parsed, false
 	}
-	cmd.Printf("%s You can preview or re-sync config anytime via %s or %s.\n",
-		infoStyle.Render("ℹ"),
-		successStyle.Render("opsvault reconfig --dry-run"),
-		successStyle.Render("opsvault reconfig"),
-	)
+
+	for _, line := range strings.Split(raw, "\n") {
+		cleaned := cleanCardLine(line)
+		if cleaned == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(cleaned, "Target:"):
+			parsed.TargetLine = cleaned
+		case strings.HasPrefix(cleaned, "Preserved:"):
+			parsed.PreservedLine = cleaned
+		case strings.HasPrefix(cleaned, "Added:"):
+			parsed.AddedLine = cleaned
+		case strings.HasPrefix(cleaned, "- [missing]"):
+			parsed.DiffLines = append(parsed.DiffLines, "  "+cleaned)
+		case strings.HasPrefix(cleaned, "+ "):
+			key := strings.TrimSpace(strings.TrimPrefix(cleaned, "+ "))
+			parsed.DiffLines = append(parsed.DiffLines, fmt.Sprintf("  - [missing] %s  ->  + %s", key, key))
+		case strings.HasPrefix(cleaned, "... and ") && strings.HasSuffix(cleaned, "more"):
+			parsed.DiffLines = append(parsed.DiffLines, "  "+cleaned)
+		}
+	}
+
+	hasDiff := parsed.AddedLine != "" || len(parsed.DiffLines) > 0
+	return parsed, hasDiff
+}
+
+func cleanCardLine(line string) string {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "╭") || strings.HasPrefix(trimmed, "╰") {
+		return ""
+	}
+	trimmed = strings.TrimPrefix(trimmed, "│")
+	trimmed = strings.TrimSuffix(trimmed, "│")
+	return strings.TrimSpace(trimmed)
+}
+
+func renderPostUpgradeDiff(cmd *cobra.Command, rawOutput string) {
+	parsed, hasDiff := parseReconfigDryRunOutput(rawOutput)
+	if !hasDiff {
+		return
+	}
+
+	var lines []string
+	lines = append(lines, diffBoldRedStyle.Render("⚠ Configuration Differences Detected (reconfig --dry-run)"))
+	lines = append(lines, "")
+	if parsed.TargetLine != "" {
+		lines = append(lines, parsed.TargetLine)
+	}
+	if parsed.PreservedLine != "" {
+		lines = append(lines, parsed.PreservedLine)
+	}
+	if parsed.AddedLine != "" {
+		lines = append(lines, diffBoldRedStyle.Render(parsed.AddedLine))
+	}
+	if len(parsed.DiffLines) > 0 {
+		lines = append(lines, "")
+		for _, dl := range parsed.DiffLines {
+			lines = append(lines, diffRedStyle.Render(dl))
+		}
+	}
+	lines = append(lines, "")
+	lines = append(lines, diffBoldRedStyle.Render("! ACTION REQUIRED: Please run 'opsvault reconfig' to apply these new config fields."))
+	lines = append(lines, infoStyle.Render("  (Your existing passwords, ports, and custom settings will be backed up and preserved.)"))
+
+	card := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("9")).
+		Padding(0, 2).
+		Render(strings.Join(lines, "\n"))
+	cmd.Println("\n" + card)
 }
 
 // newUpgradeProgressCallback returns a terminal progress renderer styled with lipgloss.

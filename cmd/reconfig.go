@@ -96,6 +96,11 @@ func resolveReconfigBackupDir(cfg *viper.Viper, targetPath, explicit string) str
 	return filepath.Dir(targetPath)
 }
 
+var (
+	diffRedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
+	diffBoldRedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Bold(true)
+)
+
 func printReconfigSummary(cmd *cobra.Command, res *configs.ReconfigResult, dryRun, forceReset bool) {
 	if !res.Changed {
 		cmd.Printf("%s %s (all %d existing keys preserved, no missing fields)\n",
@@ -107,8 +112,10 @@ func printReconfigSummary(cmd *cobra.Command, res *configs.ReconfigResult, dryRu
 	}
 
 	var lines []string
+	borderColor := lipgloss.Color("10")
 	if dryRun {
-		lines = append(lines, warnStyle.Render("★ Dry-Run Preview (no files modified)"))
+		borderColor = lipgloss.Color("9")
+		lines = append(lines, diffBoldRedStyle.Render("★ Dry-Run Preview: Configuration differences detected (no files modified)"))
 	} else if res.Created {
 		lines = append(lines, successStyle.Render("✓ Created new configuration from latest template"))
 	} else if forceReset {
@@ -126,19 +133,47 @@ func printReconfigSummary(cmd *cobra.Command, res *configs.ReconfigResult, dryRu
 	}
 	lines = append(lines, fmt.Sprintf("%s %d new fields", infoStyle.Render("Added:    "), len(res.AddedKeys)))
 
-	maxShow := 12
-	for i, k := range res.AddedKeys {
-		if i >= maxShow {
-			lines = append(lines, fmt.Sprintf("  ... and %d more", len(res.AddedKeys)-maxShow))
-			break
+	maxShow := 15
+	if dryRun {
+		lines = append(lines, renderDiffLines(res, maxShow)...)
+		lines = append(lines, "")
+		lines = append(lines, diffBoldRedStyle.Render("! Action required: run 'opsvault reconfig' to apply these new fields safely."))
+	} else {
+		for i, k := range res.AddedKeys {
+			if i >= maxShow {
+				lines = append(lines, fmt.Sprintf("  ... and %d more", len(res.AddedKeys)-maxShow))
+				break
+			}
+			lines = append(lines, "  + "+k)
 		}
-		lines = append(lines, "  + "+k)
 	}
 
 	card := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("10")).
+		BorderForeground(borderColor).
 		Padding(0, 2).
 		Render(strings.Join(lines, "\n"))
 	cmd.Println(card)
+}
+
+func renderDiffLines(res *configs.ReconfigResult, maxShow int) []string {
+	total := len(res.AddedDiffs)
+	if total == 0 {
+		total = len(res.AddedKeys)
+	}
+	var out []string
+	for i := 0; i < total; i++ {
+		if i >= maxShow {
+			out = append(out, diffRedStyle.Render(fmt.Sprintf("  ... and %d more", total-maxShow)))
+			break
+		}
+		if i < len(res.AddedDiffs) {
+			d := res.AddedDiffs[i]
+			out = append(out, diffRedStyle.Render(fmt.Sprintf("  - [missing] %s  ->  + %s: %s", d.Key, d.Key, d.DefaultValue)))
+		} else {
+			k := res.AddedKeys[i]
+			out = append(out, diffRedStyle.Render(fmt.Sprintf("  - [missing] %s  ->  + %s", k, k)))
+		}
+	}
+	return out
 }

@@ -34,8 +34,11 @@ mysql:
 	if err != nil {
 		t.Fatalf("dry-run reconfig failed: %v", err)
 	}
-	if !dryRes.Changed || len(dryRes.AddedKeys) == 0 {
-		t.Fatalf("expected dry-run to report added keys")
+	if !dryRes.Changed || len(dryRes.AddedKeys) == 0 || len(dryRes.AddedDiffs) != len(dryRes.AddedKeys) {
+		t.Fatalf("expected dry-run to report added keys and diffs, got keys=%d diffs=%d", len(dryRes.AddedKeys), len(dryRes.AddedDiffs))
+	}
+	if dryRes.AddedDiffs[0].Key == "" || dryRes.AddedDiffs[0].DefaultValue == "" {
+		t.Fatalf("expected non-empty diff key and default value, got %+v", dryRes.AddedDiffs[0])
 	}
 	if dryRes.BackupPath != "" {
 		t.Fatalf("expected no backup on dry-run, got %s", dryRes.BackupPath)

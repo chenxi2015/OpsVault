@@ -19,11 +19,18 @@ type ReconfigOptions struct {
 	ForceReset bool
 }
 
+// ConfigDiffItem represents a missing configuration key and its template default value.
+type ConfigDiffItem struct {
+	Key          string
+	DefaultValue string
+}
+
 // ReconfigResult summarizes the outcome of reconciling default.yaml.
 type ReconfigResult struct {
 	TargetPath     string
 	BackupPath     string
 	AddedKeys      []string
+	AddedDiffs     []ConfigDiffItem
 	PreservedCount int
 	Created        bool
 	Changed        bool
@@ -48,7 +55,8 @@ func ReconfigDefaultConfig(opts ReconfigOptions) (*ReconfigResult, error) {
 		}
 		res.Created = true
 		res.Changed = true
-		res.AddedKeys = collectTemplateLeafKeys(DefaultConfigTemplate)
+		res.AddedDiffs = collectTemplateLeafDiffs(DefaultConfigTemplate)
+		res.AddedKeys = diffKeys(res.AddedDiffs)
 		if opts.DryRun {
 			return res, nil
 		}
@@ -63,7 +71,8 @@ func ReconfigDefaultConfig(opts ReconfigOptions) (*ReconfigResult, error) {
 
 	if opts.ForceReset {
 		res.Changed = true
-		res.AddedKeys = collectTemplateLeafKeys(DefaultConfigTemplate)
+		res.AddedDiffs = collectTemplateLeafDiffs(DefaultConfigTemplate)
+		res.AddedKeys = diffKeys(res.AddedDiffs)
 		if opts.DryRun {
 			return res, nil
 		}
@@ -78,13 +87,14 @@ func ReconfigDefaultConfig(opts ReconfigOptions) (*ReconfigResult, error) {
 		return res, nil
 	}
 
-	mergedBytes, addedKeys, preserved, err := mergeYAMLWithTemplate(existingData, DefaultConfigTemplate)
+	mergedBytes, addedDiffs, preserved, err := mergeYAMLWithTemplate(existingData, DefaultConfigTemplate)
 	if err != nil {
 		return nil, err
 	}
-	res.AddedKeys = addedKeys
+	res.AddedDiffs = addedDiffs
+	res.AddedKeys = diffKeys(addedDiffs)
 	res.PreservedCount = preserved
-	res.Changed = len(addedKeys) > 0
+	res.Changed = len(addedDiffs) > 0
 
 	if !res.Changed || opts.DryRun {
 		return res, nil
@@ -121,14 +131,14 @@ func backupConfigFile(targetPath, backupDir string, data []byte) (string, error)
 	return backupPath, nil
 }
 
-func mergeYAMLWithTemplate(existingData, templateData []byte) ([]byte, []string, int, error) {
+func mergeYAMLWithTemplate(existingData, templateData []byte) ([]byte, []ConfigDiffItem, int, error) {
 	var tmplDoc yaml.Node
 	if err := yaml.Unmarshal(templateData, &tmplDoc); err != nil {
 		return nil, nil, 0, fmt.Errorf("parse embedded template yaml: %w", err)
 	}
 
 	if len(bytes.TrimSpace(existingData)) == 0 {
-		return templateData, collectLeafPathsFromNode(unwrapDoc(&tmplDoc), ""), 0, nil
+		return templateData, collectLeafDiffsFromNode(unwrapDoc(&tmplDoc), ""), 0, nil
 	}
 
 	var existDoc yaml.Node
@@ -145,7 +155,7 @@ func mergeYAMLWithTemplate(existingData, templateData []byte) ([]byte, []string,
 		return nil, nil, 0, fmt.Errorf("template yaml root must be a mapping")
 	}
 
-	var added []string
+	var added []ConfigDiffItem
 	var preserved int
 	mergeMappingNodes(existRoot, tmplRoot, "", &added, &preserved)
 
@@ -171,7 +181,7 @@ func unwrapDoc(doc *yaml.Node) *yaml.Node {
 	return doc
 }
 
-func mergeMappingNodes(dst, src *yaml.Node, prefix string, added *[]string, preserved *int) {
+func mergeMappingNodes(dst, src *yaml.Node, prefix string, added *[]ConfigDiffItem, preserved *int) {
 	existingIndex := make(map[string]*yaml.Node, len(dst.Content)/2)
 	for i := 0; i+1 < len(dst.Content); i += 2 {
 		existingIndex[dst.Content[i].Value] = dst.Content[i+1]
@@ -188,7 +198,7 @@ func mergeMappingNodes(dst, src *yaml.Node, prefix string, added *[]string, pres
 		dstVal, exists := existingIndex[srcKey.Value]
 		if !exists {
 			dst.Content = append(dst.Content, srcKey, srcVal)
-			*added = append(*added, collectLeafPathsFromNode(srcVal, fullKey)...)
+			*added = append(*added, collectLeafDiffsFromNode(srcVal, fullKey)...)
 			continue
 		}
 
@@ -200,15 +210,15 @@ func mergeMappingNodes(dst, src *yaml.Node, prefix string, added *[]string, pres
 	}
 }
 
-func collectTemplateLeafKeys(templateData []byte) []string {
+func collectTemplateLeafDiffs(templateData []byte) []ConfigDiffItem {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(templateData, &doc); err != nil {
 		return nil
 	}
-	return collectLeafPathsFromNode(unwrapDoc(&doc), "")
+	return collectLeafDiffsFromNode(unwrapDoc(&doc), "")
 }
 
-func collectLeafPathsFromNode(node *yaml.Node, prefix string) []string {
+func collectLeafDiffsFromNode(node *yaml.Node, prefix string) []ConfigDiffItem {
 	if node == nil {
 		return nil
 	}
@@ -216,9 +226,12 @@ func collectLeafPathsFromNode(node *yaml.Node, prefix string) []string {
 		if prefix == "" {
 			return nil
 		}
-		return []string{prefix}
+		return []ConfigDiffItem{{
+			Key:          prefix,
+			DefaultValue: formatYAMLNodeValue(node),
+		}}
 	}
-	var keys []string
+	var diffs []ConfigDiffItem
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		k := node.Content[i].Value
 		v := node.Content[i+1]
@@ -226,7 +239,52 @@ func collectLeafPathsFromNode(node *yaml.Node, prefix string) []string {
 		if prefix != "" {
 			full = prefix + "." + k
 		}
-		keys = append(keys, collectLeafPathsFromNode(v, full)...)
+		diffs = append(diffs, collectLeafDiffsFromNode(v, full)...)
+	}
+	return diffs
+}
+
+func diffKeys(diffs []ConfigDiffItem) []string {
+	keys := make([]string, len(diffs))
+	for i, d := range diffs {
+		keys[i] = d.Key
 	}
 	return keys
+}
+
+func formatYAMLNodeValue(node *yaml.Node) string {
+	if node == nil {
+		return ""
+	}
+	if node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Tag == "!!str" && node.Value == "" {
+			return `""`
+		}
+		return node.Value
+	case yaml.SequenceNode:
+		if len(node.Content) == 0 {
+			return "[]"
+		}
+		parts := make([]string, 0, len(node.Content))
+		for _, item := range node.Content {
+			if item.Kind == yaml.ScalarNode {
+				parts = append(parts, item.Value)
+			} else {
+				parts = append(parts, "{...}")
+			}
+		}
+		joined := "[" + strings.Join(parts, ", ") + "]"
+		if len(joined) > 60 {
+			return fmt.Sprintf("[%s, ... (%d items)]", parts[0], len(parts))
+		}
+		return joined
+	case yaml.MappingNode:
+		return "{}"
+	default:
+		return ""
+	}
 }
