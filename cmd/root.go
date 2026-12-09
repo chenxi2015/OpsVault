@@ -61,10 +61,12 @@ var (
 )
 
 var rootCmd = &cobra.Command{
-	Use:     "opsvault",
-	Version: Version,
-	Short:   "OpsVault 运维百宝箱",
-	Long:    "OpsVault 是一站式 CentOS 中间件与 Web 服务运维 CLI/TUI 工具集。",
+	Use:           "opsvault",
+	Version:       Version,
+	Short:         "OpsVault 运维百宝箱",
+	Long:          "OpsVault 是一站式 CentOS 中间件与 Web 服务运维 CLI/TUI 工具集。",
+	SilenceUsage:  true,
+	SilenceErrors: true,
 	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 		if err := initConfig(); err != nil {
 			return err
@@ -84,8 +86,19 @@ var rootCmd = &cobra.Command{
 	},
 }
 
+// shouldPrintBanner reports whether stdout is an interactive terminal.
+func shouldPrintBanner() bool {
+	fi, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}
+
 func Execute() {
-	fmt.Printf("\u001B[34m%s\u001B[0m\n", _UI_)
+	if shouldPrintBanner() {
+		fmt.Printf("\u001B[34m%s\u001B[0m\n", _UI_)
+	}
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -94,6 +107,9 @@ func Execute() {
 
 func init() {
 	cobra.OnInitialize()
+
+	rootCmd.SetOut(os.Stdout)
+	rootCmd.SetErr(os.Stderr)
 
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file path")
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "enable debug logging")

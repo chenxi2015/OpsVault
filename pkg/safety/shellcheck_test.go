@@ -19,6 +19,9 @@ func TestAssessShell_Safe(t *testing.T) {
 		"cat /etc/os-release",
 		"ls -la /data/opsvault",
 		"du -sh /data/opsvault/* | sort -hr | head",
+		"du -sh /data/opsvault/* 2>/dev/null | sort -hr | head",
+		"systemctl is-active nginx >/dev/null 2>&1 || true",
+		"docker inspect opsvault-mysql &>/dev/null",
 		"",
 	}
 	for _, cmd := range cases {

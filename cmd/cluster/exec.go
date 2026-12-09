@@ -172,14 +172,16 @@ func enforceSafetyGate(cmd *cobra.Command, a safety.Assessment, allowDestructive
 					"If you really intend this, re-run with --allow-destructive and a narrowed --limit.",
 				a.FormatReasons())
 		}
-		if !yes && !confirmInteractively(cmd, "DANGEROUS") {
-			logger.AuditLog("cluster", "exec-declined", detail, false)
-			return errors.New("aborted by user")
+		if !yes {
+			if err := requireConfirmation(cmd, "DANGEROUS", detail); err != nil {
+				return err
+			}
 		}
 	case safety.RiskMutating:
-		if !yes && !confirmInteractively(cmd, "MUTATING") {
-			logger.AuditLog("cluster", "exec-declined", detail, false)
-			return errors.New("aborted by user")
+		if !yes {
+			if err := requireConfirmation(cmd, "MUTATING", detail); err != nil {
+				return err
+			}
 		}
 	case safety.RiskSafe:
 		// read-only commands proceed immediately
@@ -199,6 +201,32 @@ func printExecHeader(cmd *cobra.Command, group, limit string, target *execTarget
 		cmd.Printf("  command: %s\n", target.displayName)
 	}
 	cmd.Printf("  risk:    %s %s\n\n", a.Level, a.FormatReasons())
+}
+
+func isNonInteractiveStdin(cmd *cobra.Command) bool {
+	f, ok := cmd.InOrStdin().(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return true
+	}
+	return (fi.Mode() & os.ModeCharDevice) == 0
+}
+
+func requireConfirmation(cmd *cobra.Command, level, detail string) error {
+	if isNonInteractiveStdin(cmd) {
+		logger.AuditLog("cluster", "exec-blocked-non-tty", detail, false)
+		return fmt.Errorf(
+			"blocked: %s command requires interactive confirmation in a TTY (re-run with --yes after explicit user approval)",
+			level)
+	}
+	if !confirmInteractively(cmd, level) {
+		logger.AuditLog("cluster", "exec-declined", detail, false)
+		return errors.New("aborted by user")
+	}
+	return nil
 }
 
 func confirmInteractively(cmd *cobra.Command, level string) bool {

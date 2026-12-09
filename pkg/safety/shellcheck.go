@@ -107,12 +107,25 @@ var mutatingPatterns = []struct {
 	{regexp.MustCompile(`\b(rm|rmdir|mv|cp|touch|mkdir|chmod|chown|chgrp|ln)\b`), "filesystem write"},
 	{regexp.MustCompile(`\b(yum|dnf|apt|apt-get)\s+install\b`), "package install"},
 	{regexp.MustCompile(`\b(docker|podman|kubectl|systemctl)\s+(rm|stop|restart|kill|delete)\b`), "runtime lifecycle"},
-	{regexp.MustCompile(`>\s*[^\s|&;]+`), "shell redirect write"},
 	{regexp.MustCompile(`\b(tee|sed\s+-i|truncate|dd)\b`), "file mutation"},
 	{regexp.MustCompile(`\b(logrotate|ldconfig|updatedb)\b`), "system state refresh"},
 	{regexp.MustCompile(`\b(mount|umount|swapon|swapoff)\b`), "mount state change"},
 	{regexp.MustCompile(`\biptables\b|\bnft\b|\bfirewall-cmd\b`), "firewall modification"},
 	{regexp.MustCompile(`\bhostnamectl\s+set\b|\btimedatectl\s+set\b`), "host identity change"},
+}
+
+// harmlessRedirectPattern matches redirections that do not write to files
+// (e.g. 2>/dev/null, >/dev/null, &>/dev/null, 2>&1).
+var (
+	harmlessRedirectPattern = regexp.MustCompile(`(?:[0-9&]*>>?\s*/dev/null\b|[0-9]*>&[0-9]+)`)
+	writeRedirectPattern    = regexp.MustCompile(`>\s*[^\s|&;]+`)
+)
+
+// hasWriteRedirect reports whether command contains any output redirection
+// targeting something other than /dev/null or another file descriptor.
+func hasWriteRedirect(command string) bool {
+	stripped := harmlessRedirectPattern.ReplaceAllString(command, "")
+	return writeRedirectPattern.MatchString(stripped)
 }
 
 // AssessShell inspects one shell command and returns its risk level.
@@ -141,6 +154,9 @@ func AssessShell(command string) Assessment {
 		if p.re.MatchString(command) {
 			mutatingReasons = append(mutatingReasons, p.label)
 		}
+	}
+	if hasWriteRedirect(command) {
+		mutatingReasons = append(mutatingReasons, "shell redirect write")
 	}
 	if len(mutatingReasons) > 0 {
 		return Assessment{Level: RiskMutating, Reasons: mutatingReasons}

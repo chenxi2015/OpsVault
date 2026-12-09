@@ -19,6 +19,11 @@ func Configure(debug bool) {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 }
 
+// IsDebug reports whether debug logging is enabled.
+func IsDebug() bool {
+	return debugEnabled
+}
+
 func SetListener(l func(string)) {
 	mu.Lock()
 	defer mu.Unlock()

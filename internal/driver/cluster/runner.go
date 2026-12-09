@@ -12,11 +12,48 @@ import (
 	"time"
 
 	"OpsVault/internal/driver/ansible"
+	"OpsVault/pkg/logger"
 
 	"github.com/k0sproject/rig"
 	rigexec "github.com/k0sproject/rig/exec"
+	riglog "github.com/k0sproject/rig/log"
 	"golang.org/x/crypto/ssh"
 )
+
+func init() {
+	// Route rig's internal SSH/SFTP logs through opsvault's logger so
+	// TRACE/DEBUG lines never pollute stdout unless --debug is set.
+	riglog.Log = rigLoggerAdapter{}
+}
+
+// rigLoggerAdapter adapts OpsVault's logger to k0sproject/rig's Logger interface.
+type rigLoggerAdapter struct{}
+
+func (rigLoggerAdapter) Tracef(msg string, args ...any) {
+	if logger.IsDebug() {
+		logger.Debugf("[rig] "+msg, args...)
+	}
+}
+
+func (rigLoggerAdapter) Debugf(msg string, args ...any) {
+	if logger.IsDebug() {
+		logger.Debugf("[rig] "+msg, args...)
+	}
+}
+
+func (rigLoggerAdapter) Infof(msg string, args ...any) {
+	if logger.IsDebug() {
+		logger.Debugf("[rig] "+msg, args...)
+	}
+}
+
+func (rigLoggerAdapter) Warnf(msg string, args ...any) {
+	logger.Warnf("[rig] "+msg, args...)
+}
+
+func (rigLoggerAdapter) Errorf(msg string, args ...any) {
+	logger.Errorf("[rig] "+msg, args...)
+}
 
 const defaultConcurrency = 10
 
