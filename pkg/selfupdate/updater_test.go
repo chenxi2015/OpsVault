@@ -158,3 +158,26 @@ func TestUpdaterRunWithExplicitTagAndMockServer(t *testing.T) {
 	}
 }
 
+func TestProgressWriter(t *testing.T) {
+	var events []ProgressEvent
+	pw := newProgressWriter(100, func(ev ProgressEvent) {
+		events = append(events, ev)
+	})
+
+	if _, err := pw.Write(make([]byte, 40)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pw.Write(make([]byte, 60)); err != nil {
+		t.Fatal(err)
+	}
+	pw.Finish()
+
+	if len(events) < 2 {
+		t.Fatalf("expected at least 2 progress events, got %d", len(events))
+	}
+	last := events[len(events)-1]
+	if !last.Done || last.Downloaded != 100 || last.Total != 100 {
+		t.Fatalf("unexpected final progress event: %+v", last)
+	}
+}
+

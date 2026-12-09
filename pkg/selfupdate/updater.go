@@ -23,6 +23,14 @@ const (
 	DefaultRepo = "chenxi2015/opsvault"
 )
 
+// ProgressEvent describes the current state of a binary download.
+type ProgressEvent struct {
+	Downloaded int64
+	Total      int64
+	Speed      float64 // bytes per second
+	Done       bool
+}
+
 // Options configures the self-update behavior.
 type Options struct {
 	Repo           string
@@ -35,6 +43,7 @@ type Options struct {
 	Arch           string
 	ExecutablePath string
 	HTTPClient     *http.Client
+	OnProgress     func(ProgressEvent)
 }
 
 // Result holds the outcome of a version check or self-update operation.
@@ -291,12 +300,12 @@ func (u *Updater) downloadAndReplace(tag, exePath string) error {
 	}()
 
 	logger.Infof("Downloading %s (%s)...", assetName, tag)
-	if err := u.downloadWithFallback(tmpBinPath, assetURLs); err != nil {
+	if err := u.downloadWithFallback(tmpBinPath, assetURLs, u.opts.OnProgress); err != nil {
 		return fmt.Errorf("download binary %s: %w", assetName, err)
 	}
 
 	// Download and verify SHA256 checksum if checksums.txt is available
-	if err := u.downloadWithFallback(tmpChecksumPath, checksumURLs); err == nil {
+	if err := u.downloadWithFallback(tmpChecksumPath, checksumURLs, nil); err == nil {
 		checksumData, readErr := os.ReadFile(tmpChecksumPath)
 		if readErr == nil {
 			if err := VerifyFileChecksum(tmpBinPath, assetName, string(checksumData)); err != nil {
@@ -315,7 +324,7 @@ func (u *Updater) downloadAndReplace(tag, exePath string) error {
 	return AtomicReplaceBinary(exePath, tmpBinPath)
 }
 
-func (u *Updater) downloadWithFallback(targetPath string, candidateURLs []string) error {
+func (u *Updater) downloadWithFallback(targetPath string, candidateURLs []string, onProgress func(ProgressEvent)) error {
 	var lastErr error
 	for _, url := range candidateURLs {
 		if url == "" {
@@ -324,7 +333,7 @@ func (u *Updater) downloadWithFallback(targetPath string, candidateURLs []string
 		_ = os.Remove(targetPath)
 		logger.Debugf("Attempting download from %s", url)
 
-		if err := u.httpDownload(targetPath, url); err != nil {
+		if err := u.httpDownload(targetPath, url, onProgress); err != nil {
 			lastErr = err
 			logger.Debugf("Download failed from %s: %v", url, err)
 			continue
@@ -338,7 +347,7 @@ func (u *Updater) downloadWithFallback(targetPath string, candidateURLs []string
 	return fmt.Errorf("all download mirrors failed, last error: %w", lastErr)
 }
 
-func (u *Updater) httpDownload(targetPath, url string) error {
+func (u *Updater) httpDownload(targetPath, url string, onProgress func(ProgressEvent)) error {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -360,17 +369,80 @@ func (u *Updater) httpDownload(targetPath, url string) error {
 		return err
 	}
 
-	_, copyErr := io.Copy(f, resp.Body)
+	var reader io.Reader = resp.Body
+	var pw *progressWriter
+	if onProgress != nil {
+		pw = newProgressWriter(resp.ContentLength, onProgress)
+		reader = io.TeeReader(resp.Body, pw)
+	}
+
+	_, copyErr := io.Copy(f, reader)
 	closeErr := f.Close()
 	if copyErr != nil {
+		if pw != nil {
+			pw.Finish()
+		}
 		_ = os.Remove(targetPath)
 		return copyErr
 	}
 	if closeErr != nil {
+		if pw != nil {
+			pw.Finish()
+		}
 		_ = os.Remove(targetPath)
 		return closeErr
 	}
+	if pw != nil {
+		pw.Finish()
+	}
 	return nil
+}
+
+// progressWriter tracks bytes written and emits throttled ProgressEvent updates.
+type progressWriter struct {
+	total      int64
+	downloaded int64
+	startTime  time.Time
+	lastReport time.Time
+	onProgress func(ProgressEvent)
+}
+
+func newProgressWriter(total int64, onProgress func(ProgressEvent)) *progressWriter {
+	now := time.Now()
+	return &progressWriter{
+		total:      total,
+		startTime:  now,
+		onProgress: onProgress,
+	}
+}
+
+func (pw *progressWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	pw.downloaded += int64(n)
+	now := time.Now()
+	if pw.lastReport.IsZero() || now.Sub(pw.lastReport) >= 100*time.Millisecond {
+		pw.lastReport = now
+		pw.emit(now, false)
+	}
+	return n, nil
+}
+
+func (pw *progressWriter) Finish() {
+	pw.emit(time.Now(), true)
+}
+
+func (pw *progressWriter) emit(now time.Time, done bool) {
+	elapsed := now.Sub(pw.startTime).Seconds()
+	var speed float64
+	if elapsed > 0 {
+		speed = float64(pw.downloaded) / elapsed
+	}
+	pw.onProgress(ProgressEvent{
+		Downloaded: pw.downloaded,
+		Total:      pw.total,
+		Speed:      speed,
+		Done:       done,
+	})
 }
 
 // VerifyFileChecksum calculates the SHA256 of filePath and compares it against the expected entry in checksumsContent.

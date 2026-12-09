@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -81,6 +82,7 @@ overwrites your configuration passwords or custom parameters.`,
 				CheckOnly:      checkOnly,
 				Force:          force,
 				Proxies:        proxies,
+				OnProgress:     newUpgradeProgressCallback(cmd.OutOrStdout()),
 			})
 
 			cmd.Printf("%s Current version: %s (%s/%s)\n",
@@ -178,5 +180,50 @@ func runPostUpgradeReconfig(cmd *cobra.Command, cfg *viper.Viper, executablePath
 		successStyle.Render("opsvault reconfig --dry-run"),
 		successStyle.Render("opsvault reconfig"),
 	)
+}
+
+// newUpgradeProgressCallback returns a terminal progress renderer styled with lipgloss.
+func newUpgradeProgressCallback(out io.Writer) func(selfupdate.ProgressEvent) {
+	const barWidth = 36
+	filledStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
+	emptyStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+
+	return func(ev selfupdate.ProgressEvent) {
+		speedStr := formatByteSize(ev.Speed) + "/s"
+		downloadedStr := formatByteSize(float64(ev.Downloaded))
+
+		if ev.Total > 0 {
+			percent := float64(ev.Downloaded) / float64(ev.Total)
+			if percent < 0 {
+				percent = 0
+			} else if percent > 1 {
+				percent = 1
+			}
+			filled := int(percent * barWidth)
+			bar := filledStyle.Render(strings.Repeat("█", filled)) +
+				emptyStyle.Render(strings.Repeat("░", barWidth-filled))
+			totalStr := formatByteSize(float64(ev.Total))
+			fmt.Fprintf(out, "\r\033[K  [%s] %3.0f%%  %s / %s  (%s)", bar, percent*100, downloadedStr, totalStr, speedStr)
+		} else {
+			fmt.Fprintf(out, "\r\033[K  Downloading... %s  (%s)", downloadedStr, speedStr)
+		}
+
+		if ev.Done {
+			fmt.Fprintln(out)
+		}
+	}
+}
+
+func formatByteSize(bytes float64) string {
+	units := []string{"B", "KB", "MB", "GB"}
+	idx := 0
+	for bytes >= 1024 && idx < len(units)-1 {
+		bytes /= 1024
+		idx++
+	}
+	if idx == 0 {
+		return fmt.Sprintf("%.0f %s", bytes, units[idx])
+	}
+	return fmt.Sprintf("%.1f %s", bytes, units[idx])
 }
 
