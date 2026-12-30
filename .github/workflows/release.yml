@@ -30,6 +30,9 @@ jobs:
           go-version: "stable"
           cache: true
 
+      - name: Test installer fallback and README checksums
+        run: bash scripts/test_install.sh
+
       - name: Determine release tag
         id: meta
         run: |
@@ -104,7 +107,7 @@ jobs:
           cp scripts/install.ps1 dist/install.ps1
 
           # Generate SHA256 checksums
-          (cd dist && sha256sum * > checksums.txt)
+          (cd dist && sha256sum -- * > checksums.txt)
           ls -lh dist/
 
       - name: Generate Changelog
@@ -129,13 +132,13 @@ jobs:
             echo ""
             echo ""
             echo "### ⚡ 一键安装与升级 (Quick Install)"
+            echo "Linux / macOS 安装最新版本（自动切换镜像并校验 SHA256）"
+            echo ""
+            # Pin the script to this checkout so its SHA256 stays valid as main changes.
+            sed -n '/^<!-- install-sh:start -->$/,/^<!-- install-sh:end -->$/p' README.md |
+              sed -e '/^<!--/d' -e "s|/main/scripts/install.sh|/$(git rev-parse HEAD)/scripts/install.sh|"
+            echo ""
             echo "\`\`\`bash"
-            echo "# Linux / macOS 一键安装（自动识别架构、内置国内镜像加速与配置初始化）"
-            echo "curl -fsSL https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash"
-            echo ""
-            echo "# 国内加速备选"
-            echo "curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash"
-            echo ""
             echo "# 已安装用户直接原地升级"
             echo "opsvault upgrade"
             echo "\`\`\`"

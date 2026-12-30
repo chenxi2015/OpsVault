@@ -8,8 +8,52 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"OpsVault/configs"
+
+	"gopkg.in/yaml.v3"
 )
+
+func TestUpgradeMirrorDefaults(t *testing.T) {
+	var cfg struct {
+		System struct {
+			Proxies []string `yaml:"github_proxies"`
+		} `yaml:"system"`
+	}
+	if err := yaml.Unmarshal(configs.DefaultConfigTemplate, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://gh-proxy.com/", "https://gh-proxy.org/", "https://ghproxy.com/"}
+	if !slices.Equal(cfg.System.Proxies, want) {
+		t.Fatalf("template mirrors = %v, want %v", cfg.System.Proxies, want)
+	}
+	legacy := []string{"https://ghfast.top/", "https://mirror.ghproxy.com/", "https://ghproxy.net/", "https://hub.gitmirror.com/"}
+	custom := append([]string{"https://mirror.example/"}, legacy...)
+	for _, tc := range []struct {
+		name                 string
+		configured, expected []string
+	}{
+		{"no configuration", nil, want},
+		{"current defaults", cfg.System.Proxies, want},
+		{"previous defaults", legacy, want},
+		{"custom list", custom, custom},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const url = "https://github.com/chenxi2015/opsvault/releases/latest"
+			var urls []string
+			for _, prefix := range tc.expected {
+				urls = append(urls, prefix+url)
+			}
+			urls = append(urls, url)
+			u := New(Options{Proxies: tc.configured})
+			if got := u.buildCandidateURLs(url); !slices.Equal(got, urls) {
+				t.Errorf("upgrade sources = %v, want %v", got, urls)
+			}
+		})
+	}
+}
 
 func TestNormalizeTag(t *testing.T) {
 	cases := []struct {

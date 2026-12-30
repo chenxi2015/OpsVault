@@ -96,38 +96,60 @@ OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
 
 ## 快速安装与自升级
 
-### 1. 一键脚本安装 (Linux / macOS)
+### 1. Linux / macOS 一键安装
 
-安装脚本会自动识别操作系统（`Linux` / `Darwin`）与 CPU 架构（`amd64` / `arm64`），内置国内 GitHub 镜像加速节点轮询与 SHA256 完整性校验，并在安装后自动调用 `opsvault init --config-only` 初始化生成全量带注释的 YAML 配置文件：
+复制整段命令运行。安装脚本、校验清单和发布包都会先尝试 GitHub 直连，失败后依次尝试 `gh-proxy.com`、`gh-proxy.org` 和 `ghproxy.com`。只有脚本和发布包分别通过 SHA256 校验后才会执行。所有来源都失败时会报错退出。
 
+<!-- install-sh:start -->
 ```bash
-# 标准一键安装（自动获取最新 Release 版本）
-curl -fsSL https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
-
-# 国内服务器镜像加速一键安装（推荐国内网络使用）
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
-
-# 指定版本或自定义安装目录
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash -s -- --version v0.1.0 --install-dir /data/opsvault
+(
+  url=https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh
+  sha=527368d64a990446f4a2b770d1afe1237b048ff122f1c86b4d7bce9b84e25c5f
+  file=$(mktemp) || exit 1
+  trap 'rm -f "$file"' EXIT
+  for proxy in "" https://gh-proxy.com/ https://gh-proxy.org/ https://ghproxy.com/; do
+    if curl -fsSL --proto '=https' --connect-timeout 5 --max-time 15 -o "$file" "$proxy$url" &&
+       digest=$(sha256sum "$file" 2>/dev/null || shasum -a 256 "$file") &&
+       [ "${digest%% *}" = "$sha" ]; then
+      bash "$file"
+      exit $?
+    fi
+    echo "Download or SHA256 check failed: $proxy$url" >&2
+  done
+  exit 1
+)
 ```
+<!-- install-sh:end -->
+
+默认安装最新版本。要指定版本和目录，可把上面的 `bash "$file"` 换成 `bash "$file" --version v0.1.12 --install-dir /data/opsvault`。脚本自动识别 `amd64` / `arm64`，安装后运行 `opsvault init --config-only` 生成配置。
 
 - **Linux (root)** 默认安装至 `/data/opsvault`（二进制位于 `/data/opsvault/bin/opsvault`，配置文件位于 `/data/opsvault/configs/default.yaml`，并自动软链至 `/usr/local/bin/opsvault`）。
 - **macOS / 普通用户** 默认安装至 `~/.opsvault`（配置文件位于 `~/.opsvault/configs/default.yaml`）。
 
-### 2. 一键脚本安装 (Windows PowerShell `irm`)
+### 2. Windows PowerShell 一键安装
 
-Windows 10/11 可直接在 PowerShell 中通过 `irm` 一键安装，脚本会自动下载 `windows/amd64` 版本、校验 SHA256、写入用户级 `PATH` 环境变量，并自动初始化默认 YAML 配置文件（默认安装至 `%USERPROFILE%\.opsvault`）：
+在 Windows 10/11 的 PowerShell 中运行整段命令。下载顺序和校验方式与上面相同。脚本将 `windows/amd64` 版本安装到 `%USERPROFILE%\.opsvault`，更新用户级 `PATH` 并初始化配置。
 
 ```powershell
-# 标准一键安装（自动获取最新 Release 版本）
-irm https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
-
-# 国内网络镜像加速一键安装（推荐国内使用）
-irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
-
-# 指定版本或自定义安装目录
-$env:OPSVAULT_VERSION="v0.1.0"; $env:OPSVAULT_INSTALL_DIR="D:\opsvault"; irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+& {
+    $url = 'https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1'
+    $sha = '4084cdf3c64f941c219d8e86418629006dcc6bf8847f0e7a00aafd7f09e44a82'
+    $file = [IO.Path]::GetTempFileName()
+    try {
+        foreach ($proxy in '', 'https://gh-proxy.com/', 'https://gh-proxy.org/', 'https://ghproxy.com/') {
+            try {
+                Invoke-WebRequest "$proxy$url" -OutFile $file -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+                if ((Get-FileHash $file -Algorithm SHA256).Hash -eq $sha) { break }
+            } catch { Write-Warning $_ }
+            Write-Warning "Download or SHA256 check failed: $proxy$url"
+        }
+        if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw 'No verified installer found.' }
+        & ([scriptblock]::Create([IO.File]::ReadAllText($file)))
+    } finally { Remove-Item -LiteralPath $file -Force }
+}
 ```
+
+如需指定版本和目录，在运行前设置 `$env:OPSVAULT_VERSION = 'v0.1.12'` 和 `$env:OPSVAULT_INSTALL_DIR = 'D:\opsvault'`。
 
 > [!NOTE]
 > Windows 本地支持 CLI/TUI、配置管理及配合 **Docker Desktop** 使用 Docker 类中间件；`nginx`、`k8s` 等依赖 Linux 原生环境的命令仅适用于 Linux 服务器，多机 `ansible` 建议在 WSL2 下使用。
@@ -152,6 +174,8 @@ opsvault upgrade --tag v0.1.0
 # 仅强制重新下载并替换二进制文件（--force 不会覆盖你的配置文件）
 opsvault upgrade --force
 ```
+
+自升级默认使用与安装脚本相同的三个镜像。如果配置仍是旧版完整的默认列表，新版会在运行时自动换用新镜像。自定义列表和本地配置文件保持不变。
 
 升级器并发请求 `system.github_proxies` 中的镜像和 GitHub 直连地址，按读取前 64 KiB 的完成顺序选择下载源。每 5 秒检查一次下载速度。有可用备选源且速度低于 64 KiB/s 时，自动换源从头下载。整段时间没有收到数据时会中止该次请求。使用 `--debug` 查看测速与换源记录。
 

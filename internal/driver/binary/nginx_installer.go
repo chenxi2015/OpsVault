@@ -380,9 +380,6 @@ func (i *nginxInstaller) downloadSources() error {
 			proxies = p
 		}
 	}
-	if len(proxies) == 0 {
-		proxies = versionutil.DefaultGitHubProxies
-	}
 
 	opensslCandidateURLs := versionutil.GetOpenSSLDownloadURLs(i.plan.opensslVersion, proxies...)
 	if customURL := configString(i.plan.config, "nginx.source_urls.openssl", ""); customURL != "" {

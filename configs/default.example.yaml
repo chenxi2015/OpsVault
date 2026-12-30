@@ -1,10 +1,9 @@
 system:
   root_dir: /data/opsvault  # OpsVault 全局安装与数据存储根路径
   github_proxies:          # GitHub 代理加速节点列表（自升级下载时与 GitHub 直连并发测速，源码包下载按顺序重试）
-    - https://ghfast.top/
-    - https://mirror.ghproxy.com/
-    - https://ghproxy.net/
-    - https://hub.gitmirror.com/
+    - https://gh-proxy.com/
+    - https://gh-proxy.org/
+    - https://ghproxy.com/
 backup:
   storage_path: ""  # 配置文件备份存储路径（留空则默认使用 {system.root_dir}/bak）
   exclude_dirs:     # 备份 system_root 时需要排除的子目录名称

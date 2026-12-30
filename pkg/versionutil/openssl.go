@@ -25,14 +25,6 @@ func ResolveOpenSSLVersion(ver, fallback string) string {
 	return ver
 }
 
-// DefaultGitHubProxies defines the default GitHub acceleration proxy prefixes for domestic environments.
-var DefaultGitHubProxies = []string{
-	"https://ghfast.top/",
-	"https://mirror.ghproxy.com/",
-	"https://ghproxy.net/",
-	"https://hub.gitmirror.com/",
-}
-
 // GetOpenSSLDownloadURLs returns candidate download URLs for OpenSSL ordered by speed and stability for domestic/global servers.
 // Optional customProxies will override or populate the proxy prefix list.
 func GetOpenSSLDownloadURLs(version string, customProxies ...string) []string {
@@ -50,13 +42,8 @@ func GetOpenSSLDownloadURLs(version string, customProxies ...string) []string {
 		opensslCdnURL = "https://www.openssl.org/source/openssl-" + version + ".tar.gz"
 	}
 
-	proxies := customProxies
-	if len(proxies) == 0 {
-		proxies = DefaultGitHubProxies
-	}
-
 	var candidates []string
-	for _, proxy := range proxies {
+	for _, proxy := range GitHubProxies(customProxies) {
 		proxy = strings.TrimSpace(proxy)
 		if proxy == "" {
 			continue

@@ -1,9 +1,8 @@
 # OpsVault One-Click Installation Script for Windows (PowerShell)
 # Supports: Windows (amd64)
 #
-# Usage:
-#   irm https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
-#   irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+# Use the mirror-aware command in README.md. Update the SHA256 in both
+# READMEs when changing this script.
 #
 # Environment Variables:
 #   $env:OPSVAULT_VERSION      Target release tag (e.g. v0.1.0, default: latest)
@@ -22,14 +21,8 @@ $Repo = "chenxi2015/opsvault"
 $Version = if ($env:OPSVAULT_VERSION) { $env:OPSVAULT_VERSION } else { "latest" }
 $InstallDir = if ($env:OPSVAULT_INSTALL_DIR) { $env:OPSVAULT_INSTALL_DIR } else { Join-Path $env:USERPROFILE ".opsvault" }
 
-# Built-in GitHub mirrors for mainland China acceleration (ordered by priority, empty string means direct GitHub)
-$Proxies = @(
-    "https://ghfast.top/",
-    "https://mirror.ghproxy.com/",
-    "https://ghproxy.net/",
-    "https://hub.gitmirror.com/",
-    ""
-)
+# Use the same download sources as install.sh.
+$Proxies = @("", "https://gh-proxy.com/", "https://gh-proxy.org/", "https://ghproxy.com/")
 
 function Write-Info($Message)  { Write-Host "==> " -ForegroundColor Blue -NoNewline; Write-Host $Message }
 function Write-Ok($Message)    { Write-Host "✓ " -ForegroundColor Green -NoNewline; Write-Host $Message }
@@ -47,93 +40,42 @@ function Get-TargetArch {
 function Invoke-DownloadWithFallback {
     param(
         [string]$RawUrl,
-        [string]$DestPath
+        [string]$DestPath,
+        [string]$ExpectedHash,
+        [string]$ManifestPattern
     )
 
+    $timeout = if ($ManifestPattern) { 15 } else { 120 }
     foreach ($proxy in $Proxies) {
         $targetUrl = "${proxy}${RawUrl}"
         try {
-            Invoke-WebRequest -Uri $targetUrl -OutFile $DestPath -UseBasicParsing -TimeoutSec 120
-            if ((Test-Path $DestPath) -and ((Get-Item $DestPath).Length -gt 0)) {
+            Invoke-WebRequest -Uri $targetUrl -OutFile $DestPath -UseBasicParsing -TimeoutSec $timeout
+            if ($ManifestPattern) {
+                if (Select-String -LiteralPath $DestPath -Pattern $ManifestPattern -Quiet) {
+                    return $true
+                }
+            } elseif ($ExpectedHash -and (Get-FileHash -LiteralPath $DestPath -Algorithm SHA256).Hash -eq $ExpectedHash) {
+                Write-Ok "SHA256 checksum verified"
                 return $true
             }
+            Write-Warn "Validation failed for $targetUrl"
         } catch {
-            if (Test-Path $DestPath) {
-                Remove-Item -Path $DestPath -Force -ErrorAction SilentlyContinue
-            }
+            Write-Warn "Download failed for $targetUrl"
         }
+        Remove-Item -LiteralPath $DestPath -Force -ErrorAction SilentlyContinue
     }
     return $false
 }
 
-function Resolve-LatestVersion {
-    param([string]$RequestedVersion)
+function Get-ReleaseAsset {
+    param([string]$BaseUrl, [string]$Name, [string]$Directory)
 
-    if ($RequestedVersion -and $RequestedVersion -ne "latest") {
-        if (-not $RequestedVersion.StartsWith("v")) {
-            return "v$RequestedVersion"
-        }
-        return $RequestedVersion
-    }
-
-    Write-Info "Resolving latest OpsVault release version..."
-
-    # Strategy 1: Query GitHub Release API directly
-    try {
-        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -TimeoutSec 8 -UseBasicParsing
-        if ($release -and $release.tag_name) {
-            return $release.tag_name
-        }
-    } catch {
-        # Fallback to redirect inspection
-    }
-
-    # Strategy 2: Follow GitHub releases/latest redirect via direct or mirrors
-    $redirectSearchList = @("") + $Proxies
-    foreach ($proxy in $redirectSearchList) {
-        $checkUrl = "${proxy}https://github.com/$Repo/releases/latest"
-        try {
-            $resp = Invoke-WebRequest -Uri $checkUrl -UseBasicParsing -TimeoutSec 8 -MaximumRedirection 5
-            $finalUri = $resp.BaseResponse.ResponseUri.AbsoluteUri
-            if ($finalUri -match "/releases/tag/([^/?#]+)") {
-                return $Matches[1]
-            }
-        } catch {
-            # Continue trying next proxy
+    foreach ($line in (Get-Content -LiteralPath (Join-Path $Directory "checksums.txt"))) {
+        if ($line -match "^([a-fA-F0-9]{64})\s+\*?$([regex]::Escape($Name))$") {
+            return Invoke-DownloadWithFallback -RawUrl "$BaseUrl/$Name" -DestPath (Join-Path $Directory $Name) -ExpectedHash $Matches[1]
         }
     }
-
-    Write-Fail "Failed to resolve the latest version tag from GitHub. You can specify a version explicitly via: `$env:OPSVAULT_VERSION='v0.1.0'"
-}
-
-function Test-FileChecksum {
-    param(
-        [string]$FilePath,
-        [string]$FileName,
-        [string]$ChecksumsPath
-    )
-
-    if (-not (Test-Path $ChecksumsPath)) {
-        return
-    }
-
-    $expectedHash = $null
-    foreach ($line in (Get-Content -Path $ChecksumsPath)) {
-        if ($line -match "^([a-fA-F0-9]{64})\s+\*?$([regex]::Escape($FileName))$") {
-            $expectedHash = $Matches[1].ToLowerInvariant()
-            break
-        }
-    }
-
-    if (-not $expectedHash) {
-        return
-    }
-
-    $actualHash = (Get-FileHash -Path $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actualHash -ne $expectedHash) {
-        Write-Fail "SHA256 checksum mismatch for $FileName (expected $expectedHash, got $actualHash)"
-    }
-    Write-Ok "SHA256 checksum verified ($FileName)"
+    return $false
 }
 
 function Add-ToUserPath {
@@ -169,23 +111,37 @@ function Add-ToUserPath {
 
 function Install-OpsVault {
     $arch = Get-TargetArch
-    $resolvedVersion = Resolve-LatestVersion -RequestedVersion $Version
-
     $targetName = "opsvault-windows-$arch"
-    $archiveName = "$targetName-$resolvedVersion.zip"
     $standaloneName = "$targetName.exe"
-    $baseDownloadUrl = "https://github.com/$Repo/releases/download/$resolvedVersion"
-
-    Write-Info "Detected platform: windows/$arch"
-    Write-Info "Target version:    $resolvedVersion"
-    Write-Info "Install directory: $InstallDir"
+    $releases = "https://github.com/$Repo/releases"
+    $tagPattern = 'v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.+_-]*'
+    if ($Version -eq "latest") {
+        $manifestUrl = "$releases/latest/download/checksums.txt"
+        $pattern = "^[a-fA-F0-9]{64}\s+\*?$targetName-($tagPattern)\.zip$"
+    } else {
+        $resolvedVersion = $Version -replace '^v?', 'v'
+        if ($resolvedVersion -notmatch "^$tagPattern$") { Write-Fail "Invalid version: $Version" }
+        $manifestUrl = "$releases/download/$resolvedVersion/checksums.txt"
+        $pattern = "^[a-fA-F0-9]{64}\s+\*?$targetName(-$([regex]::Escape($resolvedVersion))\.zip|\.exe)$"
+    }
 
     $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("opsvault_install_" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
 
     try {
         $checksumsPath = Join-Path $tmpDir "checksums.txt"
-        Invoke-DownloadWithFallback -RawUrl "$baseDownloadUrl/checksums.txt" -DestPath $checksumsPath | Out-Null
+        if (-not (Invoke-DownloadWithFallback -RawUrl $manifestUrl -DestPath $checksumsPath -ManifestPattern $pattern)) {
+            Write-Fail "No valid checksums.txt for $targetName ($Version) from GitHub or any mirror."
+        }
+        if ($Version -eq "latest") {
+            $entry = Select-String -LiteralPath $checksumsPath -Pattern $pattern | Select-Object -First 1
+            $resolvedVersion = $entry.Matches[0].Groups[1].Value
+        }
+        $archiveName = "$targetName-$resolvedVersion.zip"
+        $baseDownloadUrl = "$releases/download/$resolvedVersion"
+        Write-Info "Detected platform: windows/$arch"
+        Write-Info "Target version:    $resolvedVersion"
+        Write-Info "Install directory: $InstallDir"
 
         $binDir = Join-Path $InstallDir "bin"
         $configDir = Join-Path $InstallDir "configs"
@@ -196,8 +152,7 @@ function Install-OpsVault {
         $archivePath = Join-Path $tmpDir $archiveName
 
         Write-Info "Downloading $archiveName..."
-        if (Invoke-DownloadWithFallback -RawUrl "$baseDownloadUrl/$archiveName" -DestPath $archivePath) {
-            Test-FileChecksum -FilePath $archivePath -FileName $archiveName -ChecksumsPath $checksumsPath
+        if (Get-ReleaseAsset -BaseUrl $baseDownloadUrl -Name $archiveName -Directory $tmpDir) {
             $extractDir = Join-Path $tmpDir "extracted"
             Expand-Archive -Path $archivePath -DestinationPath $extractDir -Force
 
@@ -213,11 +168,10 @@ function Install-OpsVault {
         } else {
             Write-Info "Archive not found, falling back to standalone binary $standaloneName..."
             $standalonePath = Join-Path $tmpDir $standaloneName
-            $ok = Invoke-DownloadWithFallback -RawUrl "$baseDownloadUrl/$standaloneName" -DestPath $standalonePath
+            $ok = Get-ReleaseAsset -BaseUrl $baseDownloadUrl -Name $standaloneName -Directory $tmpDir
             if (-not $ok) {
                 Write-Fail "Failed to download OpsVault ($resolvedVersion) for windows/$arch"
             }
-            Test-FileChecksum -FilePath $standalonePath -FileName $standaloneName -ChecksumsPath $checksumsPath
             Copy-Item -Path $standalonePath -Destination $binDest -Force
         }
 

@@ -2,9 +2,8 @@
 # OpsVault One-Click Installation Script
 # Supports: Linux (amd64 / arm64) & macOS (amd64 / arm64)
 #
-# Usage:
-#   curl -fsSL https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
-#   curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
+# Run locally with bash scripts/install.sh, or use the mirror-aware command in README.md.
+# When editing this script, update its SHA256 in both READMEs.
 #
 # Environment Variables / Options:
 #   OPSVAULT_VERSION      Target release tag (e.g. v0.1.0, default: latest)
@@ -18,14 +17,8 @@ VERSION="${OPSVAULT_VERSION:-latest}"
 INSTALL_DIR="${OPSVAULT_INSTALL_DIR:-}"
 BIN_DIR="${OPSVAULT_BIN_DIR:-/usr/local/bin}"
 
-# Built-in GitHub mirrors for mainland China acceleration (ordered by priority, empty string means direct GitHub)
-PROXIES=(
-  "https://ghfast.top/"
-  "https://mirror.ghproxy.com/"
-  "https://ghproxy.net/"
-  "https://hub.gitmirror.com/"
-  ""
-)
+# Try GitHub first, then retry each failed file through HTTPS mirrors.
+PROXIES=("" "https://gh-proxy.com/" "https://gh-proxy.org/" "https://ghproxy.com/")
 
 info()  { printf "\033[1;34m==>\033[0m %s\n" "$*"; }
 ok()    { printf "\033[1;32m✓\033[0m %s\n" "$*"; }
@@ -87,129 +80,111 @@ resolve_install_dir() {
   fi
 }
 
+# A successful HTTP response can be an HTML error page or a partial file.
+# Only publish a download after its validator accepts it.
 download_with_fallback() {
-  local raw_url="$1"
-  local dest="$2"
-  local proxy target_url
-
+  local url="$1" dest="$2" timeout="$3" proxy
+  shift 3
   for proxy in "${PROXIES[@]}"; do
-    target_url="${proxy}${raw_url}"
-    if curl -fsSL --connect-timeout 8 --max-time 300 -o "$dest" "$target_url" 2>/dev/null; then
-      if [ -s "$dest" ]; then
-        return 0
-      fi
+    info "Trying ${proxy:-GitHub} for ${url##*/}..."
+    if curl -fsSL --proto '=https' --connect-timeout 5 --max-time "$timeout" \
+        --speed-limit 1024 --speed-time 15 -o "$dest.part" "${proxy}${url}" &&
+        "$@" "$dest.part"; then
+      mv -f "$dest.part" "$dest" || return 1
+      return 0
     fi
+    warn "Download or validation failed for ${proxy}${url}" >&2
+    rm -f "$dest.part"
   done
   return 1
 }
 
-resolve_latest_version() {
-  if [ "$VERSION" != "latest" ] && [ -n "$VERSION" ]; then
-    case "$VERSION" in
-      v*) ;;
-      *)  VERSION="v${VERSION}" ;;
-    esac
-    return
+checksum_for() {
+  awk -v name="$1" 'length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/ && ($2 == name || $2 == "*" name) {
+    print tolower($1); exit
+  }' "$2"
+}
+
+# Release archives in checksums.txt include the tag. This also works when
+# api.github.com is blocked or the proxy hides GitHub's redirect headers.
+validate_manifest() {
+  local target="$1" file="$2" tag="$VERSION"
+  if [ "$tag" = latest ]; then
+    tag="$(awk -v prefix="$target-" 'length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/ {
+      sub(/^\*/, "", $2)
+      if (index($2, prefix) == 1 && $2 ~ /\.tar\.gz$/) {
+        sub(/\.tar\.gz$/, "", $2); print substr($2, length(prefix)+1); exit
+      }
+    }' "$file")"
+    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.+_-]*$ ]] || return 1
   fi
-
-  info "Resolving latest OpsVault release version..."
-  local api_url="https://api.github.com/repos/${REPO}/releases/latest"
-  local tag=""
-
-  # Strategy 1: Query GitHub Release API directly
-  tag="$(curl -fsSL --connect-timeout 5 "$api_url" 2>/dev/null | grep '"tag_name"' | head -n 1 | sed -E 's/.*"tag_name":[[:space:]]*"([^"]+)".*/\1/' || true)"
-
-  # Strategy 2: Follow GitHub releases/latest HTTP redirect header via proxies or direct
-  if [ -z "$tag" ]; then
-    local proxy redirect_url
-    for proxy in "" "${PROXIES[@]}"; do
-      redirect_url="$(curl -fsSLI --connect-timeout 6 -o /dev/null -w '%{url_effective}' "${proxy}https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
-      case "$redirect_url" in
-        */releases/tag/*)
-          tag="${redirect_url##*/releases/tag/}"
-          tag="${tag%%[?#]*}"
-          break
-          ;;
-      esac
-    done
-  fi
-
-  if [ -z "$tag" ]; then
-    error "Failed to resolve the latest version tag from GitHub. You can specify a version explicitly via: OPSVAULT_VERSION=v0.1.0"
-  fi
-
+  [ -n "$(checksum_for "$target-$tag.tar.gz" "$file")" ] ||
+    [ -n "$(checksum_for "$target" "$file")" ] || return 1
   VERSION="$tag"
 }
 
 verify_checksum() {
-  local file_path="$1"
-  local file_name="$2"
-  local checksums_file="$3"
-
-  if [ ! -s "$checksums_file" ]; then
-    return 0
+  local expected="$1" file="$2" actual
+  actual="$("${SHA256[@]}" "$file")" || return 1
+  if [ "${actual%% *}" != "$expected" ]; then
+    warn "SHA256 mismatch for ${file##*/}" >&2
+    return 1
   fi
+  ok "SHA256 checksum verified"
+}
 
-  local expected_hash
-  expected_hash="$(grep -E "[[:space:]]${file_name}\$" "$checksums_file" | awk '{print $1}' | head -n 1 || true)"
-  if [ -z "$expected_hash" ]; then
-    return 0
-  fi
-
-  local actual_hash=""
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual_hash="$(sha256sum "$file_path" | awk '{print $1}')"
-  elif command -v shasum >/dev/null 2>&1; then
-    actual_hash="$(shasum -a 256 "$file_path" | awk '{print $1}')"
-  else
-    warn "Neither sha256sum nor shasum found; skipping SHA256 verification."
-    return 0
-  fi
-
-  if [ "$actual_hash" != "$expected_hash" ]; then
-    error "SHA256 checksum mismatch for ${file_name} (expected ${expected_hash}, got ${actual_hash})"
-  fi
-  ok "SHA256 checksum verified (${file_name})"
+download_asset() {
+  local base="$1" name="$2" dir="$3" expected
+  expected="$(checksum_for "$name" "$dir/checksums.txt")"
+  [ -n "$expected" ] || return 1
+  download_with_fallback "$base/$name" "$dir/$name" 300 verify_checksum "$expected"
 }
 
 main() {
   command -v curl >/dev/null 2>&1 || error "'curl' is required but not installed."
+  if command -v sha256sum >/dev/null 2>&1; then
+    SHA256=(sha256sum)
+  elif command -v shasum >/dev/null 2>&1; then
+    SHA256=(shasum -a 256)
+  else
+    error "Install sha256sum or shasum to verify OpsVault downloads."
+  fi
 
   detect_platform
   resolve_install_dir
-  resolve_latest_version
-
   local target_name="opsvault-${OS}-${ARCH}"
-  local archive_name="${target_name}-${VERSION}.tar.gz"
-  local base_download_url="https://github.com/${REPO}/releases/download/${VERSION}"
+  local releases="https://github.com/${REPO}/releases" manifest_url
+  if [ "$VERSION" = latest ]; then
+    manifest_url="$releases/latest/download/checksums.txt"
+  else
+    VERSION="v${VERSION#v}"
+    [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.+_-]*$ ]] || error "Invalid version: $VERSION"
+    manifest_url="$releases/download/$VERSION/checksums.txt"
+  fi
 
+  # Keep tmp_dir in scope until the EXIT trap runs, including on success.
+  tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t opsvault_install)"
+  trap 'rm -rf "$tmp_dir"' EXIT
+  download_with_fallback "$manifest_url" "$tmp_dir/checksums.txt" 15 validate_manifest "$target_name" ||
+    error "No valid checksums.txt for $target_name ($VERSION) from GitHub or any mirror."
+
+  local archive_name="${target_name}-${VERSION}.tar.gz"
+  local base_download_url="$releases/download/$VERSION"
   info "Detected platform: ${OS}/${ARCH}"
   info "Target version:    ${VERSION}"
   info "Install directory: ${INSTALL_DIR}"
 
-  local tmp_dir
-  tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t opsvault_install)"
-  trap 'rm -rf "$tmp_dir"' EXIT
-
-  local checksums_path="${tmp_dir}/checksums.txt"
-  download_with_fallback "${base_download_url}/checksums.txt" "$checksums_path" || true
+  if download_asset "$base_download_url" "$archive_name" "$tmp_dir"; then
+    tar -xOzf "$tmp_dir/$archive_name" "$target_name/opsvault" > "$tmp_dir/$target_name"
+  else
+    info "Archive unavailable, trying standalone binary ${target_name}..."
+    download_asset "$base_download_url" "$target_name" "$tmp_dir" ||
+      error "No verified OpsVault binary ($VERSION) for $OS/$ARCH from GitHub or any mirror."
+  fi
 
   mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/configs"
   local bin_dest="${INSTALL_DIR}/bin/opsvault"
-
-  info "Downloading ${archive_name}..."
-  if download_with_fallback "${base_download_url}/${archive_name}" "${tmp_dir}/${archive_name}"; then
-    verify_checksum "${tmp_dir}/${archive_name}" "$archive_name" "$checksums_path"
-    tar -xzf "${tmp_dir}/${archive_name}" -C "$tmp_dir"
-    cp "${tmp_dir}/${target_name}/opsvault" "$bin_dest"
-  else
-    info "Archive not found, falling back to standalone binary ${target_name}..."
-    download_with_fallback "${base_download_url}/${target_name}" "${tmp_dir}/${target_name}" \
-      || error "Failed to download OpsVault (${VERSION}) for ${OS}/${ARCH}"
-    verify_checksum "${tmp_dir}/${target_name}" "$target_name" "$checksums_path"
-    cp "${tmp_dir}/${target_name}" "$bin_dest"
-  fi
-
+  cp "$tmp_dir/$target_name" "$bin_dest"
   chmod +x "$bin_dest"
   ok "Installed binary to ${bin_dest}"
 

@@ -73,9 +73,7 @@ func New(opts Options) *Updater {
 	if opts.Arch == "" {
 		opts.Arch = runtime.GOARCH
 	}
-	if len(opts.Proxies) == 0 {
-		opts.Proxies = versionutil.DefaultGitHubProxies
-	}
+	opts.Proxies = versionutil.GitHubProxies(opts.Proxies)
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 30 * time.Minute}
 	}

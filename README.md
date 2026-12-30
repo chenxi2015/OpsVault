@@ -96,38 +96,60 @@ If you use an AI coding assistant that supports the Agent Skills specification (
 
 ## Quick Installation & Self-Upgrade
 
-### 1. One-Line Install Script (Linux / macOS)
+### 1. Install on Linux or macOS
 
-The install script automatically detects your OS (`Linux` / `Darwin`) and CPU architecture (`amd64` / `arm64`), includes built-in mirror fallback with SHA256 checksum verification, and runs `opsvault init --config-only` after installation to generate a fully commented YAML config:
+Copy and run the entire block. Each download (installer, checksum list, release package) tries GitHub first, then `gh-proxy.com`, `gh-proxy.org`, and `ghproxy.com` in order. The installer and package each need to pass SHA256 verification before execution. If all sources fail, the command exits with an error.
 
+<!-- install-sh:start -->
 ```bash
-# Standard one-line install (fetches the latest release automatically)
-curl -fsSL https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
-
-# Accelerated install via China GitHub mirror
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
-
-# Specify a version tag or custom install directory
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash -s -- --version v0.1.0 --install-dir /data/opsvault
+(
+  url=https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh
+  sha=527368d64a990446f4a2b770d1afe1237b048ff122f1c86b4d7bce9b84e25c5f
+  file=$(mktemp) || exit 1
+  trap 'rm -f "$file"' EXIT
+  for proxy in "" https://gh-proxy.com/ https://gh-proxy.org/ https://ghproxy.com/; do
+    if curl -fsSL --proto '=https' --connect-timeout 5 --max-time 15 -o "$file" "$proxy$url" &&
+       digest=$(sha256sum "$file" 2>/dev/null || shasum -a 256 "$file") &&
+       [ "${digest%% *}" = "$sha" ]; then
+      bash "$file"
+      exit $?
+    fi
+    echo "Download or SHA256 check failed: $proxy$url" >&2
+  done
+  exit 1
+)
 ```
+<!-- install-sh:end -->
+
+The default is the latest release. To pin a version and directory, replace `bash "$file"` above with `bash "$file" --version v0.1.12 --install-dir /data/opsvault`. The installer detects `amd64` or `arm64` and runs `opsvault init --config-only` to generate the configuration.
 
 - **Linux (root)** installs to `/data/opsvault` by default (binary at `/data/opsvault/bin/opsvault`, config at `/data/opsvault/configs/default.yaml`, symlinked to `/usr/local/bin/opsvault`).
 - **macOS / non-root user** installs to `~/.opsvault` by default (config at `~/.opsvault/configs/default.yaml`).
 
-### 2. One-Line Install Script (Windows PowerShell `irm`)
+### 2. Install with Windows PowerShell
 
-On Windows 10/11, install directly via PowerShell `irm`. The script downloads the `windows/amd64` binary, verifies SHA256, updates the user-level `PATH`, and initializes the default YAML configuration (default directory: `%USERPROFILE%\.opsvault`):
+Run the entire block in PowerShell on Windows 10/11. It uses the same download order and checks as above. The installer installs the `windows/amd64` build in `%USERPROFILE%\.opsvault`, updates your user `PATH`, and initializes the configuration.
 
 ```powershell
-# Standard one-line install (fetches the latest release automatically)
-irm https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
-
-# Accelerated install via China GitHub mirror
-irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
-
-# Specify a version tag or custom install directory
-$env:OPSVAULT_VERSION="v0.1.0"; $env:OPSVAULT_INSTALL_DIR="D:\opsvault"; irm https://ghfast.top/https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+& {
+    $url = 'https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1'
+    $sha = '4084cdf3c64f941c219d8e86418629006dcc6bf8847f0e7a00aafd7f09e44a82'
+    $file = [IO.Path]::GetTempFileName()
+    try {
+        foreach ($proxy in '', 'https://gh-proxy.com/', 'https://gh-proxy.org/', 'https://ghproxy.com/') {
+            try {
+                Invoke-WebRequest "$proxy$url" -OutFile $file -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+                if ((Get-FileHash $file -Algorithm SHA256).Hash -eq $sha) { break }
+            } catch { Write-Warning $_ }
+            Write-Warning "Download or SHA256 check failed: $proxy$url"
+        }
+        if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw 'No verified installer found.' }
+        & ([scriptblock]::Create([IO.File]::ReadAllText($file)))
+    } finally { Remove-Item -LiteralPath $file -Force }
+}
 ```
+
+To specify a version and directory, set `$env:OPSVAULT_VERSION = 'v0.1.12'` and `$env:OPSVAULT_INSTALL_DIR = 'D:\opsvault'` before running the block.
 
 > [!NOTE]
 > Windows supports the local CLI/TUI, configuration management, and Docker-based middleware via **Docker Desktop**. Commands requiring native Linux environments such as `nginx` and `k8s` only apply to Linux servers, and multi-host `ansible` is recommended under WSL2.
@@ -152,6 +174,8 @@ opsvault upgrade --tag v0.1.0
 # Force re-download and replace the binary (--force does not overwrite your config file)
 opsvault upgrade --force
 ```
+
+Self-upgrades use the same three default mirrors as the installer. If the configuration still contains the previous default list unchanged, the updater uses the new mirrors at runtime. Custom lists and local configuration files are preserved.
 
 The updater probes the mirrors in `system.github_proxies` and GitHub directly in parallel. It tries sources in the order they finish sending the first 64 KiB. Every 5 seconds it checks throughput. If the rate falls below 64 KiB/s and another source is ready, the download starts over from that source. An interval with no data ends the attempt. Use `--debug` for probe and retry details.
 
