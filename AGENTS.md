@@ -417,3 +417,8 @@ log:
 6.  所有操作增加错误捕获、日志输出，全局支持 `--debug` flag 打印详细执行日志。
 7.  严格区分 Docker 驱动与 Binary 驱动，Nginx 仅使用 Binary 驱动，其余默认 Docker。
 8.  CLI 子命令统一遵循工厂规约：所有通用生命周期命令（Start / Stop / Restart / Status / Uninstall / Log）统一使用 `cmd/common/factory.go` 工厂函数构建，严禁为各中间件单独手写重复的生命周期子命令源文件。
+
+---
+
+# 10 版本发布约定
+发版时统一在仓库根目录执行 `make release:patch`。禁止绕过 Makefile 直接调用 `scripts/release.sh` 或手动创建并推送发布标签。
