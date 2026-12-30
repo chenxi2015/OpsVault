@@ -7,10 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +28,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/docker/go-connections/nat"
 	"github.com/spf13/viper"
 )
 
@@ -303,7 +306,6 @@ func (d *BaseDriver) Status() (*driver.ServiceStatus, error) {
 		Mode:      driver.ModeDocker,
 		Status:    "unknown",
 		DataPath:  d.DataDir,
-		Ports:     append([]string(nil), d.Ports...),
 		Network:   d.NetworkName,
 		UpdatedAt: time.Now(),
 		Details: map[string]string{
@@ -319,8 +321,9 @@ func (d *BaseDriver) Status() (*driver.ServiceStatus, error) {
 		status.Status = "not installed"
 		return status, nil
 	}
-	status.Running = inspect.State != nil && inspect.State.Running
-	if inspect.State != nil {
+	if inspect.ContainerJSONBase != nil && inspect.State != nil {
+		status.Running = inspect.State.Running
+		d.setPublishedPorts(status, inspect)
 		status.Status = inspect.State.Status
 		if inspect.State.Health != nil {
 			status.Details["health"] = inspect.State.Health.Status
@@ -333,6 +336,73 @@ func (d *BaseDriver) Status() (*driver.ServiceStatus, error) {
 		}
 	}
 	return status, nil
+}
+
+// setPublishedPorts reports Docker's live mappings. Configured ports only determine
+// display order and which missing mappings to flag on a running service.
+func (d *BaseDriver) setPublishedPorts(status *driver.ServiceStatus, containers ...container.InspectResponse) {
+	if !status.Running {
+		return
+	}
+	published := make(map[string]bool)
+	for _, inspect := range containers {
+		if inspect.ContainerJSONBase == nil || inspect.State == nil || !inspect.State.Running {
+			continue
+		}
+		if len(containers) == 1 && inspect.HostConfig != nil && inspect.HostConfig.NetworkMode.IsHost() {
+			status.Network = "host"
+			return
+		}
+		if inspect.NetworkSettings == nil {
+			continue
+		}
+		for port, bindings := range inspect.NetworkSettings.Ports {
+			target := port.Port()
+			if port.Proto() != "tcp" {
+				target = string(port)
+			}
+			for _, binding := range bindings {
+				if binding.HostPort != "" {
+					published[binding.HostPort+":"+target] = true
+				}
+			}
+		}
+	}
+
+	var missing []string
+	for _, mapping := range d.Ports {
+		if published[mapping] {
+			status.Ports = append(status.Ports, mapping)
+			delete(published, mapping)
+		} else {
+			missing = append(missing, mapping)
+		}
+	}
+	status.Ports = append(status.Ports, slices.Sorted(maps.Keys(published))...)
+	if len(missing) > 0 {
+		status.Details["port_warning"] = "Not published: " + strings.Join(missing, ", ")
+	}
+}
+
+func (d *BaseDriver) createContainer(ctx context.Context, name string, cfg *container.Config, hostCfg *container.HostConfig) (container.CreateResponse, error) {
+	d.applyResources(hostCfg)
+	// Images may omit EXPOSE. Docker only publishes bindings for declared ports.
+	if len(hostCfg.PortBindings) > 0 {
+		if cfg.ExposedPorts == nil {
+			cfg.ExposedPorts = make(nat.PortSet, len(hostCfg.PortBindings))
+		}
+		for port := range hostCfg.PortBindings {
+			cfg.ExposedPorts[port] = struct{}{}
+		}
+	}
+
+	var networking *network.NetworkingConfig
+	if !hostCfg.NetworkMode.IsHost() {
+		networking = &network.NetworkingConfig{
+			EndpointsConfig: map[string]*network.EndpointSettings{d.NetworkName: {}},
+		}
+	}
+	return d.Client.ContainerCreate(ctx, cfg, hostCfg, networking, nil, name)
 }
 
 func (d *BaseDriver) installWithSpec(specFn func() (*container.Config, *container.HostConfig, error)) error {
@@ -355,14 +425,8 @@ func (d *BaseDriver) installWithSpec(specFn func() (*container.Config, *containe
 		logger.Errorf("[%s] Failed to generate container spec: %v", d.Name, err)
 		return err
 	}
-	d.applyResources(hostCfg)
-	networkingConfig := &network.NetworkingConfig{
-		EndpointsConfig: map[string]*network.EndpointSettings{
-			d.NetworkName: {},
-		},
-	}
 	logger.Infof("[%s] Creating Docker container %s...", d.Name, d.ContainerName)
-	resp, err := d.Client.ContainerCreate(ctx, cfg, hostCfg, networkingConfig, nil, d.ContainerName)
+	resp, err := d.createContainer(ctx, d.ContainerName, cfg, hostCfg)
 	if err != nil {
 		logger.Errorf("[%s] Failed to create container %s: %v", d.Name, d.ContainerName, err)
 		return err
@@ -422,14 +486,7 @@ func (d *BaseDriver) recreateWithImage(targetVersion string, specFn func() (*con
 		}
 		return err
 	}
-	d.applyResources(hostCfg)
-
-	networkingConfig := &network.NetworkingConfig{
-		EndpointsConfig: map[string]*network.EndpointSettings{
-			d.NetworkName: {},
-		},
-	}
-	resp, err := d.Client.ContainerCreate(ctx, cfg, hostCfg, networkingConfig, nil, d.ContainerName)
+	resp, err := d.createContainer(ctx, d.ContainerName, cfg, hostCfg)
 	if err != nil {
 		d.Image = oldImage
 		if backupName != "" {

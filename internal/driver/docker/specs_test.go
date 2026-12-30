@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +103,16 @@ func TestRabbitMQContainerSpec(t *testing.T) {
 	}
 }
 
+func expectedNetworkRequests() []string {
+	const list = "GET /v1.47/networks"
+	requests := []string{list}
+	if runtime.GOOS == "linux" {
+		// CleanOrphanedBridges lists networks once before EnsureNetwork.
+		requests = append(requests, list)
+	}
+	return append(requests, "POST /v1.47/networks/create")
+}
+
 func TestMySQLUpgradeRecreatesContainerWithNewTag(t *testing.T) {
 	var requests []string
 	var createImage string
@@ -136,6 +148,9 @@ func TestMySQLUpgradeRecreatesContainerWithNewTag(t *testing.T) {
 				t.Fatalf("decode create body: %v", err)
 			}
 			createImage = cfg.Image
+			if _, ok := cfg.ExposedPorts["3306/tcp"]; !ok {
+				t.Errorf("upgrade missing MySQL port: %v", cfg.ExposedPorts)
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"Id":"new-container-id","Warnings":[]}`))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start"):
@@ -167,30 +182,18 @@ func TestMySQLUpgradeRecreatesContainerWithNewTag(t *testing.T) {
 	if createImage != "mysql:8.4" {
 		t.Fatalf("create image = %q, want %q", createImage, "mysql:8.4")
 	}
-	if len(requests) != 11 {
-		t.Fatalf("requests = %#v", requests)
-	}
-	wantRequests := []string{
-		"GET /v1.47/networks",
-		"GET /v1.47/networks",
-		"POST /v1.47/networks/create",
+	wantRequests := append(expectedNetworkRequests(),
 		"POST /v1.47/images/create",
 		"GET /v1.47/containers/opsvault-mysql/json",
 		"POST /v1.47/containers/opsvault-mysql/stop",
 		"POST /v1.47/containers/opsvault-mysql/rename",
 		"POST /v1.47/containers/create",
 		"POST /v1.47/containers/new-container-id/start",
-	}
-	for i := range wantRequests {
-		if requests[i] != wantRequests[i] {
-			t.Fatalf("requests[%d] = %q, want %q; all requests=%#v", i, requests[i], wantRequests[i], requests)
-		}
-	}
-	if !strings.Contains(requests[9], "/containers/opsvault-mysql/json") {
-		t.Fatalf("requests[9] = %q, want health inspect", requests[9])
-	}
-	if !strings.Contains(requests[10], "/containers/opsvault-mysql-backup-") {
-		t.Fatalf("requests[10] = %q, want backup cleanup", requests[10])
+		"GET /v1.47/containers/opsvault-mysql/json",
+	)
+	if len(requests) != len(wantRequests)+1 || !slices.Equal(requests[:len(wantRequests)], wantRequests) ||
+		!strings.HasPrefix(requests[len(wantRequests)], "DELETE /v1.47/containers/opsvault-mysql-backup-") {
+		t.Fatalf("requests = %#v, want %#v followed by backup cleanup", requests, wantRequests)
 	}
 }
 
@@ -293,6 +296,9 @@ func TestMySQLInstallPullsImageStartsContainerAndWaitsHealthy(t *testing.T) {
 				t.Fatalf("decode create body: %v", err)
 			}
 			createImage = payload.Config.Image
+			if _, ok := payload.ExposedPorts["3306/tcp"]; !ok {
+				t.Errorf("install missing MySQL port: %v", payload.ExposedPorts)
+			}
 			if len(payload.HostConfig.Binds) > 0 {
 				bindValue = payload.HostConfig.Binds[0]
 			}
@@ -324,19 +330,14 @@ func TestMySQLInstallPullsImageStartsContainerAndWaitsHealthy(t *testing.T) {
 	if !strings.HasSuffix(bindValue, ":/var/lib/mysql") {
 		t.Fatalf("bind value = %q", bindValue)
 	}
-	wantRequests := []string{
-		"GET /v1.47/networks",
-		"GET /v1.47/networks",
-		"POST /v1.47/networks/create",
+	wantRequests := append(expectedNetworkRequests(),
 		"POST /v1.47/images/create",
 		"POST /v1.47/containers/create",
 		"POST /v1.47/containers/new-container-id/start",
 		"GET /v1.47/containers/opsvault-mysql/json",
-	}
-	for i := range wantRequests {
-		if requests[i] != wantRequests[i] {
-			t.Fatalf("requests[%d] = %q, want %q; all=%#v", i, requests[i], wantRequests[i], requests)
-		}
+	)
+	if !slices.Equal(requests, wantRequests) {
+		t.Fatalf("requests = %#v, want %#v", requests, wantRequests)
 	}
 }
 
@@ -645,6 +646,3 @@ func TestMilvusContainerSpec(t *testing.T) {
 		t.Fatalf("auth creds len = %d, expected 5", len(authCreds))
 	}
 }
-
-
-

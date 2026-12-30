@@ -17,7 +17,6 @@ import (
 	"OpsVault/pkg/logger"
 
 	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
 	"github.com/spf13/viper"
@@ -238,17 +237,9 @@ func (d *ELKDriver) installES(ctx context.Context) error {
 			nat.Port("9200/tcp"): []nat.PortBinding{{HostIP: d.BindIP, HostPort: esPort}},
 		},
 	}
-	d.applyResources(hostCfg)
-
-	networkingConfig := &network.NetworkingConfig{
-		EndpointsConfig: map[string]*network.EndpointSettings{
-			d.NetworkName: {},
-		},
-	}
-
 	_ = d.Client.ContainerRemove(ctx, esName, container.RemoveOptions{Force: true})
 
-	resp, err := d.Client.ContainerCreate(ctx, cfg, hostCfg, networkingConfig, nil, esName)
+	resp, err := d.createContainer(ctx, esName, cfg, hostCfg)
 	if err != nil {
 		return fmt.Errorf("failed to create Elasticsearch container: %w", err)
 	}
@@ -292,17 +283,9 @@ func (d *ELKDriver) installKB(ctx context.Context) error {
 			nat.Port("5601/tcp"): []nat.PortBinding{{HostIP: d.BindIP, HostPort: kbPort}},
 		},
 	}
-	d.applyResources(hostCfg)
-
-	networkingConfig := &network.NetworkingConfig{
-		EndpointsConfig: map[string]*network.EndpointSettings{
-			d.NetworkName: {},
-		},
-	}
-
 	_ = d.Client.ContainerRemove(ctx, kbName, container.RemoveOptions{Force: true})
 
-	resp, err := d.Client.ContainerCreate(ctx, cfg, hostCfg, networkingConfig, nil, kbName)
+	resp, err := d.createContainer(ctx, kbName, cfg, hostCfg)
 	if err != nil {
 		return fmt.Errorf("failed to create Kibana container: %w", err)
 	}
@@ -346,17 +329,9 @@ func (d *ELKDriver) installLS(ctx context.Context) error {
 			nat.Port("5044/tcp"): []nat.PortBinding{{HostIP: d.BindIP, HostPort: lsPort}},
 		},
 	}
-	d.applyResources(hostCfg)
-
-	networkingConfig := &network.NetworkingConfig{
-		EndpointsConfig: map[string]*network.EndpointSettings{
-			d.NetworkName: {},
-		},
-	}
-
 	_ = d.Client.ContainerRemove(ctx, lsName, container.RemoveOptions{Force: true})
 
-	resp, err := d.Client.ContainerCreate(ctx, cfg, hostCfg, networkingConfig, nil, lsName)
+	resp, err := d.createContainer(ctx, lsName, cfg, hostCfg)
 	if err != nil {
 		return fmt.Errorf("failed to create Logstash container: %w", err)
 	}
@@ -498,7 +473,6 @@ func (d *ELKDriver) Status() (*driver.ServiceStatus, error) {
 		Mode:      driver.ModeDocker,
 		Status:    "unknown",
 		DataPath:  d.DataDir,
-		Ports:     append([]string(nil), d.Ports...),
 		Network:   d.NetworkName,
 		UpdatedAt: time.Now(),
 		Details:   make(map[string]string),
@@ -527,21 +501,21 @@ func (d *ELKDriver) Status() (*driver.ServiceStatus, error) {
 	kbRunning := false
 	lsRunning := false
 
-	if errES == nil {
+	if errES == nil && inspectES.ContainerJSONBase != nil && inspectES.State != nil {
 		esState = inspectES.State.Status
 		esRunning = inspectES.State.Running
 		if inspectES.State.Health != nil {
 			status.Details["es_health"] = inspectES.State.Health.Status
 		}
 	}
-	if errKB == nil {
+	if errKB == nil && inspectKB.ContainerJSONBase != nil && inspectKB.State != nil {
 		kbState = inspectKB.State.Status
 		kbRunning = inspectKB.State.Running
 		if inspectKB.State.Health != nil {
 			status.Details["kibana_health"] = inspectKB.State.Health.Status
 		}
 	}
-	if errLS == nil {
+	if errLS == nil && inspectLS.ContainerJSONBase != nil && inspectLS.State != nil {
 		lsState = inspectLS.State.Status
 		lsRunning = inspectLS.State.Running
 		if inspectLS.State.Health != nil {
@@ -564,6 +538,7 @@ func (d *ELKDriver) Status() (*driver.ServiceStatus, error) {
 		status.Status = "stopped"
 	}
 
+	d.setPublishedPorts(status, inspectES, inspectKB, inspectLS)
 	return status, nil
 }
 

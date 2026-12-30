@@ -418,5 +418,16 @@ func TestDynamicConfigCategoriesAndTypedValues(t *testing.T) {
 	}
 }
 
-
-
+func TestDockerPanelShowsUnpublishedPortWarning(t *testing.T) {
+	model := NewDockerModel(DefaultTheme())
+	status := driver.ServiceStatus{
+		Name: "milvus", Running: true, Status: "healthy",
+		Ports:   []string{"29530:19530"},
+		Details: map[string]string{"port_warning": "Not published: 9091:9091"},
+	}
+	model.SetData([]ServiceRef{{Name: status.Name}}, []driver.ServiceStatus{status}, nil)
+	view := model.View()
+	if !strings.Contains(view, "29530:19530") || !strings.Contains(view, "Not published: 9091:9091") {
+		t.Fatalf("missing live mapping or warning in Docker panel:\n%s", view)
+	}
+}

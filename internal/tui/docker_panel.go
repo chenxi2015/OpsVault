@@ -219,6 +219,9 @@ func (m DockerModel) View() string {
 		if len(status.Ports) > 0 {
 			portsVal = strings.Join(status.Ports, ", ")
 		}
+		if warning := status.Details["port_warning"]; warning != "" {
+			portsVal += "\n" + m.theme.StatusWarning.Render(warning)
+		}
 		if status.Network != "" {
 			netVal = status.Network
 		}
