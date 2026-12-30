@@ -98,7 +98,16 @@ If you use an AI coding assistant that supports the Agent Skills specification (
 
 ### 1. Install on Linux or macOS
 
-Copy and run the entire block. Each download (installer, checksum list, release package) tries GitHub first, then `gh-proxy.com`, `gh-proxy.org`, and `ghproxy.com` in order. The installer and package each need to pass SHA256 verification before execution. If all sources fail, the command exits with an error.
+```bash
+curl -fsSL https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
+```
+
+This installs the latest release. The script detects your architecture, switches mirrors if the download fails, verifies the package SHA256, and initializes the configuration.
+
+<details>
+<summary>Can't reach GitHub? Download and verify the installer using mirrors</summary>
+
+This tries GitHub, `gh-proxy.com`, `gh-proxy.org`, and `ghproxy.com` in order. The script runs only if its SHA256 matches the value below.
 
 <!-- install-sh:start -->
 ```bash
@@ -121,14 +130,23 @@ Copy and run the entire block. Each download (installer, checksum list, release 
 ```
 <!-- install-sh:end -->
 
-The default is the latest release. To pin a version and directory, replace `bash "$file"` above with `bash "$file" --version v0.1.12 --install-dir /data/opsvault`. The installer detects `amd64` or `arm64` and runs `opsvault init --config-only` to generate the configuration.
+To pin a version and directory, replace `bash "$file"` above with `bash "$file" --version v0.1.12 --install-dir /data/opsvault`.
+
+</details>
 
 - **Linux (root)** installs to `/data/opsvault` by default (binary at `/data/opsvault/bin/opsvault`, config at `/data/opsvault/configs/default.yaml`, symlinked to `/usr/local/bin/opsvault`).
 - **macOS / non-root user** installs to `~/.opsvault` by default (config at `~/.opsvault/configs/default.yaml`).
 
 ### 2. Install with Windows PowerShell
 
-Run the entire block in PowerShell on Windows 10/11. It uses the same download order and checks as above. The installer installs the `windows/amd64` build in `%USERPROFILE%\.opsvault`, updates your user `PATH`, and initializes the configuration.
+```powershell
+irm https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+```
+
+On Windows 10/11 (amd64), the installer uses `%USERPROFILE%\.opsvault`, updates your user `PATH`, and initializes the configuration.
+
+<details>
+<summary>Can't reach GitHub? Download and verify the installer using mirrors</summary>
 
 ```powershell
 & {
@@ -150,6 +168,8 @@ Run the entire block in PowerShell on Windows 10/11. It uses the same download o
 ```
 
 To specify a version and directory, set `$env:OPSVAULT_VERSION = 'v0.1.12'` and `$env:OPSVAULT_INSTALL_DIR = 'D:\opsvault'` before running the block.
+
+</details>
 
 > [!NOTE]
 > Windows supports the local CLI/TUI, configuration management, and Docker-based middleware via **Docker Desktop**. Commands requiring native Linux environments such as `nginx` and `k8s` only apply to Linux servers, and multi-host `ansible` is recommended under WSL2.

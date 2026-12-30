@@ -98,7 +98,16 @@ OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
 
 ### 1. Linux / macOS 一键安装
 
-复制整段命令运行。安装脚本、校验清单和发布包都会先尝试 GitHub 直连，失败后依次尝试 `gh-proxy.com`、`gh-proxy.org` 和 `ghproxy.com`。只有脚本和发布包分别通过 SHA256 校验后才会执行。所有来源都失败时会报错退出。
+```bash
+curl -fsSL https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.sh | bash
+```
+
+默认安装最新版本。脚本自动识别架构，下载发布包时自动换源，校验 SHA256 后安装并初始化配置。
+
+<details>
+<summary>无法直连 GitHub？使用多镜像下载并校验安装脚本</summary>
+
+依次尝试 GitHub、`gh-proxy.com`、`gh-proxy.org` 和 `ghproxy.com`。只有安装脚本的 SHA256 与下方预期值一致时才会执行。
 
 <!-- install-sh:start -->
 ```bash
@@ -121,14 +130,23 @@ OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
 ```
 <!-- install-sh:end -->
 
-默认安装最新版本。要指定版本和目录，可把上面的 `bash "$file"` 换成 `bash "$file" --version v0.1.12 --install-dir /data/opsvault`。脚本自动识别 `amd64` / `arm64`，安装后运行 `opsvault init --config-only` 生成配置。
+指定版本和目录时，将上面的 `bash "$file"` 换成 `bash "$file" --version v0.1.12 --install-dir /data/opsvault`。
+
+</details>
 
 - **Linux (root)** 默认安装至 `/data/opsvault`（二进制位于 `/data/opsvault/bin/opsvault`，配置文件位于 `/data/opsvault/configs/default.yaml`，并自动软链至 `/usr/local/bin/opsvault`）。
 - **macOS / 普通用户** 默认安装至 `~/.opsvault`（配置文件位于 `~/.opsvault/configs/default.yaml`）。
 
 ### 2. Windows PowerShell 一键安装
 
-在 Windows 10/11 的 PowerShell 中运行整段命令。下载顺序和校验方式与上面相同。脚本将 `windows/amd64` 版本安装到 `%USERPROFILE%\.opsvault`，更新用户级 `PATH` 并初始化配置。
+```powershell
+irm https://raw.githubusercontent.com/chenxi2015/opsvault/main/scripts/install.ps1 | iex
+```
+
+Windows 10/11（amd64）默认安装到 `%USERPROFILE%\.opsvault`，自动更新用户 `PATH` 并初始化配置。
+
+<details>
+<summary>无法直连 GitHub？使用多镜像下载并校验安装脚本</summary>
 
 ```powershell
 & {
@@ -150,6 +168,8 @@ OpsVault 是一个面向 CentOS 7 / CentOS Stream 的运维工具箱，提供：
 ```
 
 如需指定版本和目录，在运行前设置 `$env:OPSVAULT_VERSION = 'v0.1.12'` 和 `$env:OPSVAULT_INSTALL_DIR = 'D:\opsvault'`。
+
+</details>
 
 > [!NOTE]
 > Windows 本地支持 CLI/TUI、配置管理及配合 **Docker Desktop** 使用 Docker 类中间件；`nginx`、`k8s` 等依赖 Linux 原生环境的命令仅适用于 Linux 服务器，多机 `ansible` 建议在 WSL2 下使用。
