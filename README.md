@@ -143,7 +143,7 @@ opsvault version
 # Check for new releases only (prints Release Notes without replacing the binary)
 opsvault upgrade --check
 
-# Upgrade to the latest stable release (with mirror acceleration, SHA256 check, backup, and lossless config merge)
+# Upgrade to the latest stable release
 opsvault upgrade
 
 # Upgrade or roll back to a specific version tag
@@ -153,8 +153,12 @@ opsvault upgrade --tag v0.1.0
 opsvault upgrade --force
 ```
 
+The updater probes the mirrors in `system.github_proxies` and GitHub directly in parallel. It tries sources in the order they finish sending the first 64 KiB. Every 5 seconds it checks throughput. If the rate falls below 64 KiB/s and another source is ready, the download starts over from that source. An interval with no data ends the attempt. Use `--debug` for probe and retry details.
+
+The updater prefers a verified `.tar.gz` (Linux and macOS) or `.zip` (Windows) and extracts only the platform executable. It can fall back to the standalone binary. If no source returns `checksums.txt`, it retains the legacy behavior of warning and downloading the standalone binary without verification.
+
 > [!TIP]
-> After replacing the binary, if `default.yaml` already exists locally, `opsvault upgrade` automatically runs `opsvault reconfig` using the new binary: it backs up your original config first, preserves all existing passwords, ports, and custom settings, and incrementally appends only newly introduced configuration keys.
+> After an upgrade, OpsVault runs `opsvault reconfig --dry-run` if a local `default.yaml` exists. Review the differences and run `opsvault reconfig` to merge new settings.
 
 ## Configuration Initialization & Lossless Sync (`opsvault init` / `opsvault reconfig`)
 

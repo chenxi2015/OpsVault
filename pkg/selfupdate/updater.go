@@ -58,7 +58,8 @@ type Result struct {
 
 // Updater handles checking, downloading, verifying, and atomically replacing the OpsVault binary.
 type Updater struct {
-	opts Options
+	opts   Options
+	policy downloadPolicy
 }
 
 // New creates a new Updater with sensible defaults filled in.
@@ -78,7 +79,14 @@ func New(opts Options) *Updater {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 30 * time.Minute}
 	}
-	return &Updater{opts: opts}
+	return &Updater{
+		opts: opts,
+		policy: downloadPolicy{
+			probeTimeout:      5 * time.Second,
+			window:            5 * time.Second,
+			minBytesPerSecond: 64 << 10,
+		},
+	}
 }
 
 // Run executes the self-update template workflow:
@@ -285,119 +293,6 @@ func (u *Updater) resolveExecutablePath() (string, error) {
 	return filepath.Abs(exePath)
 }
 
-func (u *Updater) downloadAndReplace(tag, exePath string) error {
-	assetName := u.AssetFileName()
-	baseReleaseURL := fmt.Sprintf("https://github.com/%s/releases/download/%s", u.opts.Repo, tag)
-	assetURLs := u.buildCandidateURLs(baseReleaseURL + "/" + assetName)
-	checksumURLs := u.buildCandidateURLs(baseReleaseURL + "/checksums.txt")
-
-	exeDir := filepath.Dir(exePath)
-	tmpBinPath := filepath.Join(exeDir, fmt.Sprintf(".%s.new.%d", filepath.Base(exePath), os.Getpid()))
-	tmpChecksumPath := filepath.Join(exeDir, fmt.Sprintf(".checksums.%d.txt", os.Getpid()))
-	defer func() {
-		_ = os.Remove(tmpBinPath)
-		_ = os.Remove(tmpChecksumPath)
-	}()
-
-	logger.Infof("Downloading %s (%s)...", assetName, tag)
-	if err := u.downloadWithFallback(tmpBinPath, assetURLs, u.opts.OnProgress); err != nil {
-		return fmt.Errorf("download binary %s: %w", assetName, err)
-	}
-
-	// Download and verify SHA256 checksum if checksums.txt is available
-	if err := u.downloadWithFallback(tmpChecksumPath, checksumURLs, nil); err == nil {
-		checksumData, readErr := os.ReadFile(tmpChecksumPath)
-		if readErr == nil {
-			if err := VerifyFileChecksum(tmpBinPath, assetName, string(checksumData)); err != nil {
-				return fmt.Errorf("checksum verification failed: %w", err)
-			}
-			logger.Infof("SHA256 checksum verified for %s", assetName)
-		}
-	} else {
-		logger.Warnf("Could not download checksums.txt (%v), skipping SHA256 verification", err)
-	}
-
-	if err := os.Chmod(tmpBinPath, 0o755); err != nil {
-		return fmt.Errorf("chmod new binary: %w", err)
-	}
-
-	return AtomicReplaceBinary(exePath, tmpBinPath)
-}
-
-func (u *Updater) downloadWithFallback(targetPath string, candidateURLs []string, onProgress func(ProgressEvent)) error {
-	var lastErr error
-	for _, url := range candidateURLs {
-		if url == "" {
-			continue
-		}
-		_ = os.Remove(targetPath)
-		logger.Debugf("Attempting download from %s", url)
-
-		if err := u.httpDownload(targetPath, url, onProgress); err != nil {
-			lastErr = err
-			logger.Debugf("Download failed from %s: %v", url, err)
-			continue
-		}
-
-		if info, err := os.Stat(targetPath); err == nil && info.Size() > 0 {
-			return nil
-		}
-		lastErr = fmt.Errorf("downloaded file from %s is empty", url)
-	}
-	return fmt.Errorf("all download mirrors failed, last error: %w", lastErr)
-}
-
-func (u *Updater) httpDownload(targetPath, url string, onProgress func(ProgressEvent)) error {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "OpsVault-SelfUpdater/1.0")
-
-	resp, err := u.opts.HTTPClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("HTTP %s", resp.Status)
-	}
-
-	f, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return err
-	}
-
-	var reader io.Reader = resp.Body
-	var pw *progressWriter
-	if onProgress != nil {
-		pw = newProgressWriter(resp.ContentLength, onProgress)
-		reader = io.TeeReader(resp.Body, pw)
-	}
-
-	_, copyErr := io.Copy(f, reader)
-	closeErr := f.Close()
-	if copyErr != nil {
-		if pw != nil {
-			pw.Finish()
-		}
-		_ = os.Remove(targetPath)
-		return copyErr
-	}
-	if closeErr != nil {
-		if pw != nil {
-			pw.Finish()
-		}
-		_ = os.Remove(targetPath)
-		return closeErr
-	}
-	if pw != nil {
-		pw.Finish()
-	}
-	return nil
-}
-
 // progressWriter tracks bytes written and emits throttled ProgressEvent updates.
 type progressWriter struct {
 	total      int64
@@ -536,4 +431,3 @@ func VerifyBinaryExecutable(binPath string) error {
 	}
 	return nil
 }
-

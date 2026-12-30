@@ -143,7 +143,7 @@ opsvault version
 # 仅检查是否有新版本发布（输出 Release Notes，不替换二进制）
 opsvault upgrade --check
 
-# 一键升级至最新稳定版（内置国内镜像加速与 SHA256 校验，自动备份并增量合并新增配置项，保留全部已有账号密码）
+# 升级到最新稳定版
 opsvault upgrade
 
 # 升级或回滚至指定版本 Tag
@@ -153,8 +153,12 @@ opsvault upgrade --tag v0.1.0
 opsvault upgrade --force
 ```
 
+升级器并发请求 `system.github_proxies` 中的镜像和 GitHub 直连地址，按读取前 64 KiB 的完成顺序选择下载源。每 5 秒检查一次下载速度。有可用备选源且速度低于 64 KiB/s 时，自动换源从头下载。整段时间没有收到数据时会中止该次请求。使用 `--debug` 查看测速与换源记录。
+
+优先下载并校验 `.tar.gz`（Linux、macOS）或 `.zip`（Windows），只提取对应平台的程序。压缩包不可用时可回退到独立程序。若所有来源都无法提供 `checksums.txt`，升级器沿用旧版兼容行为，发出警告并下载未经校验的独立程序。
+
 > [!TIP]
-> `opsvault upgrade` 在替换新二进制后，若检测到本地已存在 `default.yaml`，会自动调用新二进制的 `opsvault reconfig`：先备份原配置，再保留所有已配置的账号密码、端口及自定义参数，仅将新版本新增的中间件配置项增量追加写入。
+> 升级完成后，若本地存在 `default.yaml`，OpsVault 会运行 `opsvault reconfig --dry-run` 显示配置差异。需要合并新增配置时再运行 `opsvault reconfig`。
 
 ## 配置文件初始化与无损同步 (`opsvault init` / `opsvault reconfig`)
 

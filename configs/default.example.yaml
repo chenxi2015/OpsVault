@@ -1,6 +1,6 @@
 system:
   root_dir: /data/opsvault  # OpsVault 全局安装与数据存储根路径
-  github_proxies:          # GitHub 代理加速节点列表（用于加速源码包、Release 下载，按顺序重试）
+  github_proxies:          # GitHub 代理加速节点列表（自升级下载时与 GitHub 直连并发测速，源码包下载按顺序重试）
     - https://ghfast.top/
     - https://mirror.ghproxy.com/
     - https://ghproxy.net/

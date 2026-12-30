@@ -138,7 +138,7 @@ func TestUpdaterRunWithExplicitTagAndMockServer(t *testing.T) {
 		Arch:           "amd64",
 		Proxies:        []string{srv.URL + "/"},
 		ExecutablePath: currentBin,
-		HTTPClient:     srv.Client(),
+		HTTPClient:     &http.Client{Transport: releaseTransport{srv}},
 	})
 
 	res, err := updater.Run()
@@ -180,4 +180,3 @@ func TestProgressWriter(t *testing.T) {
 		t.Fatalf("unexpected final progress event: %+v", last)
 	}
 }
-
